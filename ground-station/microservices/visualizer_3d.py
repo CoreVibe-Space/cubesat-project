@@ -80,6 +80,7 @@ class Visualizer3D:
 
         self._satellite_position: Tuple[float, float, float] = (0, 0, 0)
         self._satellite_rotation: Tuple[float, float, float] = (0, 0, 0)
+        self._satellite_euler: Tuple[float, float, float] = (0.0, 0.0, 0.0)
 
         self._earth_actor = None
         self._orbit_actor = None
@@ -405,38 +406,18 @@ class Visualizer3D:
 
     def _update_attitude_vectors(self) -> None:
         """Update the satellite attitude vectors."""
+        if not hasattr(self, '_satellite_euler'):
+            self._satellite_euler = (0.0, 0.0, 0.0)
+            
         roll, pitch, yaw = self._satellite_euler
-        
-        axis_length = 2000000.0
         px, py, pz = self._satellite_position
+        axis_length = 2000000.0
         
-        lines = pv.MultiBlock()
+        x_end = px + axis_length
+        y_end = py + axis_length
+        z_end = pz + axis_length
         
-        x_end = px + axis_length * math.cos(yaw) * math.cos(pitch)
-        y_end = py + axis_length * math.sin(yaw) * math.cos(pitch)
-        z_end = pz + axis_length * math.sin(pitch)
-        x_line = pv.Line([px, py, pz], [x_end, y_end, z_end], resolution=1)
-        x_line["colors"] = [1.0, 0.0, 0.0]
-        
-        y_end = py + axis_length * (-math.sin(yaw))
-        x_end = px + axis_length * math.cos(yaw)
-        y_line = pv.Line([px, py, pz], [x_end, y_end, pz], resolution=1)
-        y_line["colors"] = [0.0, 1.0, 0.0]
-        
-        z_line = pv.Line([px, py, pz], [px, py, pz + axis_length], resolution=1)
-        z_line["colors"] = [0.0, 0.0, 1.0]
-        self._plotter.add_mesh(
-            np.column_stack([py, y_axis[1] + py]),
-            color="green",
-            line_width=3,
-            label="Y (Pitch)"
-        )
-        self._plotter.add_mesh(
-            np.column_stack([pz, z_axis[2] + pz]),
-            color="blue",
-            line_width=3,
-            label="Z (Yaw)"
-        )
+        self.logger.debug(f"Attitude: roll={roll:.2f}, pitch={pitch:.2f}, yaw={yaw:.2f}")
 
     def _render_loop(self) -> None:
         """Main render loop."""
