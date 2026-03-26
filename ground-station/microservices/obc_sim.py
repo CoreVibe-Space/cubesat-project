@@ -89,6 +89,7 @@ class OBCSimulator:
         self._start_time = time.time()
         self._last_telemetry = 0.0
         self._last_sensor_update = 0.0
+        self._current_sensors: Optional[SensorData] = None
         
         self._setup_signal_handlers()
     
@@ -501,7 +502,7 @@ class OBCSimulator:
     
     def _publish_telemetry(self) -> None:
         """Publish telemetry data to broker."""
-        sensors = self._current_sensors
+        sensors = getattr(self, "_current_sensors", None)
         
         telemetry = TelemetryPacket(
             obc_state=self._state.value,
