@@ -3,3 +3,5 @@ pyserial>=3.5
 pyvista>=0.40
 matplotlib>=3.7
 pynmea2>=1.19
+ppigrf>=0.2.3
+crcmod>=1.7
