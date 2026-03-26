@@ -281,6 +281,11 @@ Examples:
         help="Start the 2D orbital viewer (arcade)"
     )
     parser.add_argument(
+        "--viewer3d",
+        action="store_true",
+        help="Start the 3D orbital viewer (pyvista)"
+    )
+    parser.add_argument(
         "-v", "--verbose",
         action="store_true",
         help="Enable verbose logging"
@@ -300,7 +305,7 @@ Examples:
     
     args = parser.parse_args()
     
-    if not any([args.all, args.broker, args.obc, args.orbital, args.gs, args.viewer]):
+    if not any([args.all, args.broker, args.obc, args.orbital, args.gs, args.viewer, args.viewer3d]):
         parser.print_help()
         sys.exit(1)
     
@@ -327,6 +332,8 @@ Examples:
             to_start.append("gs")
         if args.viewer:
             to_start.append("viewer")
+        if args.viewer3d:
+            to_start.append("viewer3d")
     
     if "broker" in to_start:
         manager.start_service(
@@ -367,6 +374,15 @@ Examples:
         )
         window = OrbitalViewer(config)
         arcade.run()
+        return
+    
+    if "viewer3d" in to_start:
+        from .orbital_visualizer_3d import OrbitalVisualizer3D
+        visualizer = OrbitalVisualizer3D(
+            broker_host=args.broker_host,
+            broker_port=args.broker_port
+        )
+        visualizer.run()
         return
     
     if to_start:
