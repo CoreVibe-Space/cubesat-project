@@ -214,19 +214,20 @@ def setup_logging(verbose: bool = False) -> None:
 def import_services():
     """Import service classes from microservices package."""
     try:
-        from .config import BrokerConfig, OBCConfig, OrbitalConfig, GroundStationConfig, VisualizerConfig
+        from .config import (
+            BrokerConfig, OBCConfig, OrbitalConfig, 
+            GroundStationConfig, VisualizerConfig, OrbitalVisualizerConfig
+        )
         from .comms_broker import CommsBroker
         from .obc_sim import OBCSimulator
         from .orbital_sim import OrbitalSimulator
         from .gs_server import GroundStationServer
-        from .visualizer_3d import Visualizer3D
         
         return {
             "broker": (CommsBroker, BrokerConfig),
             "obc": (OBCSimulator, OBCConfig),
             "orbital": (OrbitalSimulator, OrbitalConfig),
             "gs": (GroundStationServer, GroundStationConfig),
-            "visualizer": (Visualizer3D, VisualizerConfig),
         }
     except ImportError as e:
         print(f"Error importing services: {e}")
@@ -274,9 +275,9 @@ Examples:
         help="Start the ground station server"
     )
     parser.add_argument(
-        "--visualizer",
+        "--viewer",
         action="store_true",
-        help="Start the 3D visualizer"
+        help="Start the 2D orbital viewer (arcade)"
     )
     parser.add_argument(
         "-v", "--verbose",
@@ -298,7 +299,7 @@ Examples:
     
     args = parser.parse_args()
     
-    if not any([args.all, args.broker, args.obc, args.orbital, args.gs, args.visualizer]):
+    if not any([args.all, args.broker, args.obc, args.orbital, args.gs, args.viewer]):
         parser.print_help()
         sys.exit(1)
     
@@ -313,7 +314,7 @@ Examples:
     
     to_start = []
     if args.all:
-        to_start = ["broker", "orbital", "obc", "gs", "visualizer"]
+        to_start = ["broker", "orbital", "obc", "gs", "orbital_vis"]
     else:
         if args.broker:
             to_start.append("broker")
@@ -323,8 +324,6 @@ Examples:
             to_start.append("orbital")
         if args.gs:
             to_start.append("gs")
-        if args.visualizer:
-            to_start.append("visualizer")
     
     if "broker" in to_start:
         manager.start_service(
@@ -355,12 +354,15 @@ Examples:
             broker_port=args.broker_port
         )
     
-    if "visualizer" in to_start:
-        manager.start_service(
-            "visualizer",
+    if "viewer" in to_start:
+        from .orbital_viewer import OrbitalViewer, VisualizerConfig
+        config = VisualizerConfig(
             broker_host=args.broker_host,
             broker_port=args.broker_port
         )
+        window = OrbitalViewer(config)
+        arcade.run()
+        return
     
     if to_start:
         print(f"\n{LOG_COLORS['INFO']}{'='*50}")
