@@ -55,6 +55,15 @@ class OrbitalViewer(arcade.Window):
         self._connect_to_broker()
         
         arcade.set_background_color((25, 25, 50))
+        
+        self._title_text = arcade.Text("CUBESAT HIL - ORBITAL VIEWER", 20, 0, arcade.color.WHITE, 20, anchor_x="left", anchor_y="top")
+        self._state_text = arcade.Text("State: BOOT", 20, 0, arcade.color.GREEN, 16, anchor_x="left", anchor_y="top")
+        self._lat_text = arcade.Text("Latitude:    0.00 deg", 20, 0, arcade.color.ARCADE_YELLOW, 14, anchor_x="left", anchor_y="top")
+        self._lon_text = arcade.Text("Longitude:   0.00 deg", 20, 0, arcade.color.ARCADE_YELLOW, 14, anchor_x="left", anchor_y="top")
+        self._alt_text = arcade.Text("Altitude:    0.0 km", 20, 0, arcade.color.ARCADE_YELLOW, 14, anchor_x="left", anchor_y="top")
+        self._temp_text = arcade.Text("Temperature:  0.0 C", 20, 0, arcade.color.ORANGE, 14, anchor_x="left", anchor_y="top")
+        self._cpu_text = arcade.Text("CPU:   0.0%", 20, 0, arcade.color.LIGHT_BLUE, 14, anchor_x="left", anchor_y="top")
+        self._time_text = arcade.Text("Time:    0.0s", 20, 0, arcade.color.GRAY, 12, anchor_x="left", anchor_y="bottom")
     
     def _connect_to_broker(self) -> None:
         """Connect to the message broker."""
@@ -140,7 +149,7 @@ class OrbitalViewer(arcade.Window):
     
     def on_draw(self) -> None:
         """Draw the orbital visualization."""
-        arcade.start_render()
+        self.clear()
         
         width = self.width
         height = self.height
@@ -191,65 +200,48 @@ class OrbitalViewer(arcade.Window):
         panel_x = 20
         panel_y = height - 20
         
-        arcade.draw_text(
-            "CUBESAT HIL - ORBITAL VIEWER",
-            panel_x, panel_y,
-            arcade.color.WHITE, 20, anchor_x="left", anchor_y="top"
-        )
+        self._title_text.y = panel_y
+        self._title_text.draw()
         
         panel_y -= 40
-        state_color = arcade.color.GREEN
+        self._state_text.text = f"State: {self._obc_state}"
+        self._state_text.y = panel_y
         if self._obc_state == "CRITICAL":
-            state_color = arcade.color.RED
+            self._state_text.color = arcade.color.RED
         elif self._obc_state == "SAFE":
-            state_color = arcade.color.ARCADE_YELLOW
-        
-        arcade.draw_text(
-            f"State: {self._obc_state}",
-            panel_x, panel_y,
-            state_color, 16, anchor_x="left", anchor_y="top"
-        )
+            self._state_text.color = arcade.color.ARCADE_YELLOW
+        else:
+            self._state_text.color = arcade.color.GREEN
+        self._state_text.draw()
         
         panel_y -= 35
-        arcade.draw_text(
-            f"Latitude:  {self._latitude:8.2f} deg",
-            panel_x, panel_y,
-            arcade.color.ARCADE_YELLOW, 14, anchor_x="left", anchor_y="top"
-        )
+        self._lat_text.text = f"Latitude:  {self._latitude:8.2f} deg"
+        self._lat_text.y = panel_y
+        self._lat_text.draw()
         
         panel_y -= 25
-        arcade.draw_text(
-            f"Longitude: {self._longitude:8.2f} deg",
-            panel_x, panel_y,
-            arcade.color.ARCADE_YELLOW, 14, anchor_x="left", anchor_y="top"
-        )
+        self._lon_text.text = f"Longitude: {self._longitude:8.2f} deg"
+        self._lon_text.y = panel_y
+        self._lon_text.draw()
         
         panel_y -= 25
-        arcade.draw_text(
-            f"Altitude:  {self._altitude:6.1f} km",
-            panel_x, panel_y,
-            arcade.color.ARCADE_YELLOW, 14, anchor_x="left", anchor_y="top"
-        )
+        self._alt_text.text = f"Altitude:  {self._altitude:6.1f} km"
+        self._alt_text.y = panel_y
+        self._alt_text.draw()
         
         panel_y -= 35
-        arcade.draw_text(
-            f"Temperature: {self._temperature:5.1f} C",
-            panel_x, panel_y,
-            arcade.color.ORANGE, 14, anchor_x="left", anchor_y="top"
-        )
+        self._temp_text.text = f"Temperature: {self._temperature:5.1f} C"
+        self._temp_text.y = panel_y
+        self._temp_text.draw()
         
         panel_y -= 25
-        arcade.draw_text(
-            f"CPU: {self._cpu_usage:5.1f}%",
-            panel_x, panel_y,
-            arcade.color.LIGHT_BLUE, 14, anchor_x="left", anchor_y="top"
-        )
+        self._cpu_text.text = f"CPU: {self._cpu_usage:5.1f}%"
+        self._cpu_text.y = panel_y
+        self._cpu_text.draw()
         
-        arcade.draw_text(
-            f"Time: {self._sim_time:7.1f}s",
-            panel_x, 20,
-            arcade.color.GRAY, 12, anchor_x="left", anchor_y="bottom"
-        )
+        self._time_text.text = f"Time: {self._sim_time:7.1f}s"
+        self._time_text.y = 20
+        self._time_text.draw()
 
 
 def main():
