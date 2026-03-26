@@ -10,20 +10,24 @@ from .config import (
     ComponentConfig,
     MessageFormat,
     Topics,
+    VisualizerConfig,
 )
 
 from .comms_broker import CommsBroker
 from .obc_sim import OBCSimulator
 from .orbital_sim import OrbitalSimulator
 from .gs_server import GroundStationServer
+from .visualizer_3d import Visualizer3D
 
 __all__ = [
     "BrokerConfig",
     "ComponentConfig",
     "MessageFormat",
     "Topics",
+    "VisualizerConfig",
     "CommsBroker",
     "OBCSimulator",
     "OrbitalSimulator",
     "GroundStationServer",
+    "Visualizer3D",
 ]

@@ -71,6 +71,15 @@ class GroundStationConfig(ComponentConfig):
     packet_loss_threshold: float = 0.05
 
 
+@dataclass
+class VisualizerConfig(ComponentConfig):
+    """Configuration for the 3D visualizer."""
+    component_name: str = "visualizer_3d"
+    update_fps: int = 20
+    earth_radius: float = 6371000.0
+    orbit_altitude: float = 400000.0
+
+
 class MessageFormat(Enum):
     """Message format types."""
     JSON = "json"
