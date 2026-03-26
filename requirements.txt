@@ -1,0 +1,5 @@
+numpy>=1.24
+pyserial>=3.5
+pyvista>=0.40
+matplotlib>=3.7
+pynmea2>=1.19

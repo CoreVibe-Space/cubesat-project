@@ -1,0 +1,4 @@
+numpy>=1.24
+pyserial>=3.5
+matplotlib>=3.7
+ppigrf>=1.0        # IGRF-13 model — optional, falls back to dipole if absent
