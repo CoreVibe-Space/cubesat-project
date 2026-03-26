@@ -320,7 +320,11 @@ Examples:
     
     to_start = []
     if args.all:
-        to_start = ["broker", "orbital", "obc", "gs", "viewer"]
+        to_start = ["broker", "orbital", "obc", "gs"]
+        if args.viewer3d:
+            to_start.append("viewer3d")
+        elif args.viewer:
+            to_start.append("viewer")
     else:
         if args.broker:
             to_start.append("broker")

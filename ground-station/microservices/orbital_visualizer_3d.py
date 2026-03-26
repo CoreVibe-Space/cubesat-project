@@ -190,9 +190,12 @@ class OrbitalVisualizer3D:
     
     def _setup_plotter(self) -> pv.Plotter:
         """Setup PyVista plotter."""
+        import platform
+        is_macos = platform.system() == "Darwin"
+        
         plotter = pv.Plotter(
             window_size=[1280, 720],
-            off_screen=True,
+            off_screen=False,
             notebook=False
         )
         
