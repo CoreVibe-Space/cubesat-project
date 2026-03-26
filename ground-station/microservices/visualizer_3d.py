@@ -183,11 +183,13 @@ class Visualizer3D:
 
     def _init_plotter(self) -> None:
         """Initialize the PyVista plotter."""
+        import platform
+        is_macos = platform.system() == "Darwin"
+        
         self._plotter = pv.Plotter(
             window_size=[1280, 720],
-            multi_samples=4,
-            line_smoothing=True,
-            point_smoothing=True,
+            off_screen=is_macos,
+            notebook=False
         )
         self._plotter.set_background("#050510")
 
@@ -208,40 +210,31 @@ class Visualizer3D:
 
     def _create_earth(self) -> None:
         """Create the Earth sphere with texture."""
-        earth = pv.Sphere(
-            radius=self.EARTH_RADIUS,
-            n_Theta=64,
-            n_Phi=32
-        )
-
-        colors = self._generate_earth_colors(64, 32)
-
-        earth["colors"] = colors
-
-        mapper = pv.PolyDataMapper(lookup_table="viridis", input=earth)
-        self._earth_actor = self._plotter.add_actor(mapper)
+        earth = pv.Sphere(radius=self.EARTH_RADIUS, theta_resolution=64, phi_resolution=32)
+        
+        self._plotter.add_mesh(earth, color="#1a4d7c", show_edges=False)
 
         atmosphere_inner = pv.Sphere(
             radius=self.EARTH_RADIUS * 1.02,
-            n_Theta=48,
-            n_Phi=24
+            theta_resolution=32,
+            phi_resolution=16
         )
         self._plotter.add_mesh(
             atmosphere_inner,
             color="#5599ff",
-            opacity=0.12,
+            opacity=0.15,
             show_edges=False
         )
 
         atmosphere_outer = pv.Sphere(
-            radius=self.EARTH_RADIUS * 1.06,
-            n_Theta=32,
-            n_Phi=16
+            radius=self.EARTH_RADIUS * 1.08,
+            theta_resolution=24,
+            phi_resolution=12
         )
         self._plotter.add_mesh(
             atmosphere_outer,
             color="#88ccff",
-            opacity=0.06,
+            opacity=0.08,
             show_edges=False
         )
 
@@ -411,41 +404,27 @@ class Visualizer3D:
                             actor.position = [offset_x, offset_y, offset_z]
 
     def _update_attitude_vectors(self) -> None:
-        """Update the attitude direction vectors."""
-        roll, pitch, yaw = self._satellite_rotation
-
-        R_roll = np.array([
-            [1, 0, 0],
-            [0, math.cos(roll), -math.sin(roll)],
-            [0, math.sin(roll), math.cos(roll)]
-        ])
-        R_pitch = np.array([
-            [math.cos(pitch), 0, math.sin(pitch)],
-            [0, 1, 0],
-            [-math.sin(pitch), 0, math.cos(pitch)]
-        ])
-        R_yaw = np.array([
-            [math.cos(yaw), -math.sin(yaw), 0],
-            [math.sin(yaw), math.cos(yaw), 0],
-            [0, 0, 1]
-        ])
-
-        R = R_yaw @ R_pitch @ R_roll
-
-        axis_length = 1000000
-
-        x_axis = R @ np.array([axis_length, 0, 0])
-        y_axis = R @ np.array([0, axis_length, 0])
-        z_axis = R @ np.array([0, 0, axis_length])
-
+        """Update the satellite attitude vectors."""
+        roll, pitch, yaw = self._satellite_euler
+        
+        axis_length = 2000000.0
         px, py, pz = self._satellite_position
-
-        self._plotter.add_mesh(
-            np.column_stack([px, x_axis[0] + px]),
-            color="red",
-            line_width=3,
-            label="X (Roll)"
-        )
+        
+        lines = pv.MultiBlock()
+        
+        x_end = px + axis_length * math.cos(yaw) * math.cos(pitch)
+        y_end = py + axis_length * math.sin(yaw) * math.cos(pitch)
+        z_end = pz + axis_length * math.sin(pitch)
+        x_line = pv.Line([px, py, pz], [x_end, y_end, z_end], resolution=1)
+        x_line["colors"] = [1.0, 0.0, 0.0]
+        
+        y_end = py + axis_length * (-math.sin(yaw))
+        x_end = px + axis_length * math.cos(yaw)
+        y_line = pv.Line([px, py, pz], [x_end, y_end, pz], resolution=1)
+        y_line["colors"] = [0.0, 1.0, 0.0]
+        
+        z_line = pv.Line([px, py, pz], [px, py, pz + axis_length], resolution=1)
+        z_line["colors"] = [0.0, 0.0, 1.0]
         self._plotter.add_mesh(
             np.column_stack([py, y_axis[1] + py]),
             color="green",
@@ -461,6 +440,12 @@ class Visualizer3D:
 
     def _render_loop(self) -> None:
         """Main render loop."""
+        import platform
+        is_macos = platform.system() == "Darwin"
+        
+        if is_macos:
+            return
+        
         frame_time = 1.0 / self.config.update_fps
 
         while self._running:
@@ -478,16 +463,20 @@ class Visualizer3D:
 
     def run(self) -> None:
         """Start the visualizer."""
+        import platform
+        is_macos = platform.system() == "Darwin"
+        
         if not self._plotter:
             self._init_plotter()
 
         self._running = True
 
-        self._update_thread = threading.Thread(
-            target=self._render_loop,
-            daemon=True
-        )
-        self._update_thread.start()
+        if not is_macos:
+            self._update_thread = threading.Thread(
+                target=self._render_loop,
+                daemon=True
+            )
+            self._update_thread.start()
 
         receive_thread = threading.Thread(
             target=self._receive_messages,
@@ -495,11 +484,23 @@ class Visualizer3D:
         )
         receive_thread.start()
 
-        self._plotter.show(
-            title="CubeSat HIL - 3D Visualizer",
-            auto_close=False,
-            interactive=True
-        )
+        if is_macos:
+            self.logger.info("Running in headless mode on macOS. Use --no-display to disable.")
+            while self._running:
+                self._update_visualization()
+                time.sleep(1.0 / self.config.update_fps)
+        else:
+            try:
+                self._plotter.show(
+                    title="CubeSat HIL - 3D Visualizer",
+                    auto_close=False,
+                    interactive=True
+                )
+            except Exception as e:
+                self.logger.warning(f"Display error: {e}")
+                while self._running:
+                    self._update_visualization()
+                    time.sleep(1.0 / self.config.update_fps)
 
     def stop(self) -> None:
         """Stop the visualizer."""
