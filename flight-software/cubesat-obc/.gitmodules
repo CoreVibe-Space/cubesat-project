@@ -1,0 +1,9 @@
+[submodule "third_party/libcsp"]
+	path = third_party/libcsp
+	url = https://github.com/libcsp/libcsp.git
+[submodule "third_party/FreeRTOS-Kernel"]
+	path = third_party/FreeRTOS-Kernel
+	url = https://github.com/FreeRTOS/FreeRTOS-Kernel.git
+[submodule "third_party/pico-sdk"]
+	path = third_party/pico-sdk
+	url = https://github.com/raspberrypi/pico-sdk.git

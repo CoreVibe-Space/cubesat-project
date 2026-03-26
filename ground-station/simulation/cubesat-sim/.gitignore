@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+
+# Logs (keep folder but ignore contents)
+logs/*.jsonl
+logs/*.png
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Coverage
+.coverage
+coverage.xml
+htmlcov/
+
+# OS
+.DS_Store

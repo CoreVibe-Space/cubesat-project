@@ -1,0 +1,78 @@
+# Build and output artifacts
+build/
+build_host/
+build_target/
+build_ci/
+build_pico_ci/
+build_emu_ci/
+build_pico/
+build_emu/
+build_blink*/
+cmake-build-*/
+out/
+*.o
+*.a
+*.elf
+*.bin
+*.hex
+*.uf2
+*.map
+*.d
+
+# Dependencies
+vendor/
+external/
+node_modules/
+
+# IDE and editor files
+.vscode/
+.idea/
+.cache/
+*.swp
+*.swo
+*~
+.DS_Store
+*.code-workspace
+
+# CMake generated
+CMakeFiles/
+cmake_install.cmake
+CMakeCache.txt
+compile_commands.json
+
+# Artifacts and releases
+artifacts/
+release/
+*.zip
+*.tar.gz
+
+# Test outputs
+*.gcov
+*.gcda
+*.gcno
+coverage/
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Environment files (never commit secrets)
+.env
+.env.local
+.env.*.local
+config/local_*
+
+# Docker Compose named volumes (local only)
+docker-compose.override.yml
+
+# Private / local-only documentation (specs, notes — never push)
+docs/private/
+
+# Temporary files
+*.tmp
+*.bak
+*.log

@@ -1,0 +1,6 @@
+add_subdirectory(fmm)
+add_subdirectory(fault)
+add_subdirectory(eps)
+add_subdirectory(log)
+add_subdirectory(watchdog)
+add_subdirectory(adcs)
