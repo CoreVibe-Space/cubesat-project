@@ -33,7 +33,7 @@ class OrbitalViewer(arcade.Window):
     EARTH_RADIUS = 0.25
     ORBIT_RADIUS = 0.40
     
-    def __init__(self, vis_config: VisualizerConfig):
+    def __init__(self, vis_config):
         super().__init__(vis_config.window_width, vis_config.window_height, "CubeSat HIL - Orbital Viewer")
         
         self.vis_config = vis_config

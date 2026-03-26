@@ -228,6 +228,7 @@ def import_services():
             "obc": (OBCSimulator, OBCConfig),
             "orbital": (OrbitalSimulator, OrbitalConfig),
             "gs": (GroundStationServer, GroundStationConfig),
+            "viewer": (None, VisualizerConfig),
         }
     except ImportError as e:
         print(f"Error importing services: {e}")
@@ -314,7 +315,7 @@ Examples:
     
     to_start = []
     if args.all:
-        to_start = ["broker", "orbital", "obc", "gs", "orbital_vis"]
+        to_start = ["broker", "orbital", "obc", "gs", "viewer"]
     else:
         if args.broker:
             to_start.append("broker")
@@ -324,6 +325,8 @@ Examples:
             to_start.append("orbital")
         if args.gs:
             to_start.append("gs")
+        if args.viewer:
+            to_start.append("viewer")
     
     if "broker" in to_start:
         manager.start_service(
@@ -355,8 +358,10 @@ Examples:
         )
     
     if "viewer" in to_start:
-        from .orbital_viewer import OrbitalViewer, VisualizerConfig
-        config = VisualizerConfig(
+        import arcade
+        from .orbital_viewer import OrbitalViewer
+        from .config import OrbitalVisualizerConfig
+        config = OrbitalVisualizerConfig(
             broker_host=args.broker_host,
             broker_port=args.broker_port
         )

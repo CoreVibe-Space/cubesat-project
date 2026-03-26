@@ -87,6 +87,8 @@ class OrbitalVisualizerConfig(ComponentConfig):
     update_fps: int = 30
     earth_radius: float = 6371000.0
     orbit_altitude: float = 400000.0
+    window_width: int = 1200
+    window_height: int = 800
 
 
 class MessageFormat(Enum):
