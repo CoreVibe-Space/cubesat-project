@@ -1,7 +1,8 @@
 numpy>=1.24
 pyserial>=3.5
-pyvista>=0.40
 matplotlib>=3.7
 pynmea2>=1.19
 ppigrf>=0.2.3
 crcmod>=1.7
+pyglet>=2.0
+arcade>=2.6

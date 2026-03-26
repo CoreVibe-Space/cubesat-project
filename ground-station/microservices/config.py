@@ -80,6 +80,15 @@ class VisualizerConfig(ComponentConfig):
     orbit_altitude: float = 400000.0
 
 
+@dataclass
+class OrbitalVisualizerConfig(ComponentConfig):
+    """Configuration for the 2D orbital visualizer."""
+    component_name: str = "orbital_visualizer"
+    update_fps: int = 30
+    earth_radius: float = 6371000.0
+    orbit_altitude: float = 400000.0
+
+
 class MessageFormat(Enum):
     """Message format types."""
     JSON = "json"

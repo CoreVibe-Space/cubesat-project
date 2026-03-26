@@ -184,14 +184,10 @@ class Visualizer3D:
 
     def _init_plotter(self) -> None:
         """Initialize the PyVista plotter."""
-        import platform
-        is_macos = platform.system() == "Darwin"
+        import os
+        os.environ['PYVISTA_OFF_SCREEN'] = 'false'
         
-        self._plotter = pv.Plotter(
-            window_size=[1280, 720],
-            off_screen=is_macos,
-            notebook=False
-        )
+        self._plotter = pv.Plotter(window_size=[1280, 720])
         self._plotter.set_background("#050510")
 
         self._plotter.add_axes(
@@ -421,21 +417,21 @@ class Visualizer3D:
 
     def _render_loop(self) -> None:
         """Main render loop."""
-        import platform
-        is_macos = platform.system() == "Darwin"
-        
-        if is_macos:
-            return
-        
         frame_time = 1.0 / self.config.update_fps
 
         while self._running:
             start_time = time.time()
 
-            self._update_visualization()
+            try:
+                self._update_visualization()
+            except Exception as e:
+                self.logger.debug(f"Update error: {e}")
 
             if self._plotter:
-                self._plotter.render()
+                try:
+                    self._plotter.render()
+                except Exception:
+                    pass
 
             elapsed = time.time() - start_time
             sleep_time = frame_time - elapsed
@@ -447,17 +443,23 @@ class Visualizer3D:
         import platform
         is_macos = platform.system() == "Darwin"
         
+        if is_macos:
+            self._run_headless()
+        else:
+            self._run_with_display()
+
+    def _run_with_display(self) -> None:
+        """Run with 3D display."""
         if not self._plotter:
             self._init_plotter()
 
         self._running = True
 
-        if not is_macos:
-            self._update_thread = threading.Thread(
-                target=self._render_loop,
-                daemon=True
-            )
-            self._update_thread.start()
+        self._update_thread = threading.Thread(
+            target=self._render_loop,
+            daemon=True
+        )
+        self._update_thread.start()
 
         receive_thread = threading.Thread(
             target=self._receive_messages,
@@ -465,23 +467,34 @@ class Visualizer3D:
         )
         receive_thread.start()
 
-        if is_macos:
-            self.logger.info("Running in headless mode on macOS. Use --no-display to disable.")
-            while self._running:
-                self._update_visualization()
-                time.sleep(1.0 / self.config.update_fps)
-        else:
+        try:
+            self._plotter.show(
+                title="CubeSat HIL - 3D Visualizer",
+                auto_close=False,
+                interactive=True
+            )
+        except Exception as e:
+            self.logger.warning(f"Display error: {e}")
+            self._run_headless()
+
+    def _run_headless(self) -> None:
+        """Run in headless mode (no 3D display)."""
+        self.logger.info("Running in headless mode")
+        self._running = True
+        
+        receive_thread = threading.Thread(
+            target=self._receive_messages,
+            daemon=True
+        )
+        receive_thread.start()
+
+        frame_time = 1.0 / self.config.update_fps
+        while self._running:
             try:
-                self._plotter.show(
-                    title="CubeSat HIL - 3D Visualizer",
-                    auto_close=False,
-                    interactive=True
-                )
+                self._update_visualization()
             except Exception as e:
-                self.logger.warning(f"Display error: {e}")
-                while self._running:
-                    self._update_visualization()
-                    time.sleep(1.0 / self.config.update_fps)
+                self.logger.debug(f"Update error: {e}")
+            time.sleep(frame_time)
 
     def stop(self) -> None:
         """Stop the visualizer."""
