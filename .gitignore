@@ -46,6 +46,7 @@ Thumbs.db
 # Logs
 *.log
 logs/
+*.jsonl
 
 # Build artifacts
 build_ci/
