@@ -126,19 +126,18 @@ class OrbitalViewer(arcade.Window):
     def _process_message(self, msg: Dict[str, Any]) -> None:
         """Process received message."""
         topic = msg.get("topic", "")
-        msg_type = msg.get("type", "")
         
-        if topic == "telemetry" or msg_type == "PUBLISH":
+        if topic == "telemetry":
             payload = msg.get("data", msg)
             self._obc_state = payload.get("obc_state", "UNKNOWN")
             self._temperature = payload.get("sensors", {}).get("temperature", 20.0)
             self._cpu_usage = payload.get("cpu_usage", 0.0)
         
-        elif topic == "orbital_state" or msg_type == "PUBLISH":
+        elif topic == "orbital_state":
             data = msg.get("data", msg)
             self._latitude = data.get("latitude", 0.0)
             self._longitude = data.get("longitude", 0.0)
-            self._altitude = data.get("altitude", 400000.0) / 1000.0
+            self._altitude = data.get("altitude", 400.0)
             self._satellite_angle = math.radians(self._longitude)
             self._satellite_euler = (
                 data.get("roll", 0.0),
