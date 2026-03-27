@@ -29,6 +29,8 @@ class OrbitalVisualizer3D:
     EARTH_RADIUS = 6371.0
     ORBIT_ALTITUDE = 400.0
     
+    EARTH_TEXTURE_URL = "https://raw.githubusercontent.com/anVlad10/plotly_3d_textured_sphere/main/earth_texture.jpg"
+    
     def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555):
         self.logger = logging.getLogger("orbital_visualizer_3d")
         self.broker_host = broker_host
@@ -55,6 +57,7 @@ class OrbitalVisualizer3D:
         self._max_trail = 500
         
         self._camera_preset = None
+        self._earth_cache = None
         
         self.logger.info("Initializing 3D Orbital Visualizer")
     
@@ -186,8 +189,6 @@ class OrbitalVisualizer3D:
         now = datetime.now(timezone.utc)
         
         day_of_year = now.timetuple().tm_yday
-        hour = now.hour + now.minute / 60.0 + now.second / 3600.0
-        
         B = 2 * math.pi * (day_of_year - 1) / 365.0
         
         EclLong = (280.460 + 0.9856474 * day_of_year) % 360
@@ -215,17 +216,53 @@ class OrbitalVisualizer3D:
         
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
-    def _create_earth_mesh(self, resolution: int = 60):
-        """Create detailed Earth sphere mesh with grid."""
-        theta = np.linspace(0, 2 * np.pi, resolution)
-        phi = np.linspace(0, np.pi, resolution)
+    def _create_textured_sphere(self, radius: float, texture_url: str):
+        """Create a textured sphere using Mesh3d with UV mapping."""
+        n_pts = 200
+        
+        theta = np.linspace(0, 2 * np.pi, n_pts)
+        phi = np.linspace(0, np.pi, n_pts)
         theta, phi = np.meshgrid(theta, phi)
         
-        x = self.EARTH_RADIUS * np.sin(phi) * np.cos(theta)
-        y = self.EARTH_RADIUS * np.sin(phi) * np.sin(theta)
-        z = self.EARTH_RADIUS * np.cos(phi)
+        x = radius * np.sin(phi) * np.cos(theta)
+        y = radius * np.sin(phi) * np.sin(theta)
+        z = radius * np.cos(phi)
         
-        return x, y, z
+        vertices = np.column_stack([x.flatten(), y.flatten(), z.flatten()])
+        
+        i_vals = []
+        j_vals = []
+        k_vals = []
+        
+        for i in range(n_pts - 1):
+            for j in range(n_pts - 1):
+                idx = i * n_pts + j
+                i_vals.extend([idx, idx + 1, idx + n_pts])
+                j_vals.extend([idx + 1, idx + n_pts + 1, idx + n_pts])
+                k_vals.extend([idx + n_pts, idx, idx + 1])
+        
+        i_vals = np.array(i_vals)
+        j_vals = np.array(j_vals)
+        k_vals = np.array(k_vals)
+        
+        u = (np.arctan2(vertices[:, 1], vertices[:, 0]) + np.pi) / (2 * np.pi)
+        v = (vertices[:, 2] / radius + 1) / 2
+        
+        intensity = np.zeros(len(vertices))
+        
+        mesh = go.Mesh3d(
+            x=vertices[:, 0],
+            y=vertices[:, 1],
+            z=vertices[:, 2],
+            i=i_vals, j=j_vals, k=k_vals,
+            intensity=intensity,
+            colorscale='Earth',
+            showscale=False,
+            name='Earth',
+            hoverinfo='skip'
+        )
+        
+        return mesh, x, y, z
     
     def _create_grid_lines(self):
         """Create latitude and longitude grid lines on Earth."""
@@ -245,7 +282,7 @@ class OrbitalVisualizer3D:
             traces.append(go.Scatter3d(
                 x=x, y=y, z=z,
                 mode='lines',
-                line=dict(color='rgba(100, 150, 255, 0.3)', width=1),
+                line=dict(color='rgba(100, 150, 255, 0.4)', width=1),
                 showlegend=False,
                 hoverinfo='skip'
             ))
@@ -264,7 +301,7 @@ class OrbitalVisualizer3D:
             traces.append(go.Scatter3d(
                 x=x, y=y, z=z,
                 mode='lines',
-                line=dict(color='rgba(100, 150, 255, 0.3)', width=1),
+                line=dict(color='rgba(100, 150, 255, 0.4)', width=1),
                 showlegend=False,
                 hoverinfo='skip'
             ))
@@ -303,19 +340,12 @@ class OrbitalVisualizer3D:
         """Create the 3D figure."""
         fig = go.Figure()
         
-        earth_x, earth_y, earth_z = self._create_earth_mesh()
+        mesh, ex, ey, ez = self._create_textured_sphere(self.EARTH_RADIUS, self.EARTH_TEXTURE_URL)
+        fig.add_trace(mesh)
         
         fig.add_trace(go.Surface(
-            x=earth_x, y=earth_y, z=earth_z,
-            colorscale=[[0, '#0a2a4a'], [0.3, '#1a4a7a'], [0.5, '#2a6a9a'], [0.7, '#1a4a7a'], [1, '#0a2a4a']],
-            showscale=False,
-            name='Earth',
-            hoverinfo='skip'
-        ))
-        
-        fig.add_trace(go.Surface(
-            x=earth_x * 1.001, y=earth_y * 1.001, z=earth_z * 1.001,
-            colorscale=[[0, 'rgba(0,50,100,0.3)'], [1, 'rgba(0,50,100,0.3)']],
+            x=ex * 1.002, y=ey * 1.002, z=ez * 1.002,
+            colorscale=[[0, 'rgba(100,150,255,0.2)'], [1, 'rgba(100,150,255,0.2)']],
             showscale=False,
             name='Atmosphere',
             hoverinfo='skip'
@@ -529,7 +559,7 @@ class OrbitalVisualizer3D:
                 html.Span("🟢 Orbit Path  ", style={'color': '#00ff00'}),
                 html.Span("🔵 Trail  ", style={'color': '#00ffff'}),
                 html.Span("⭐ CubeSat  ", style={'color': '#ffcc00'}),
-                html.Span("🔵 Earth Grid", style={'color': '#6699ff'}),
+                html.Span("🟡 Sun Vector", style={'color': '#ffdd00'}),
                 html.Span(f"   |   Broker: {self.broker_host}:{self.broker_port}", style={'color': '#666666'}),
             ], style={'textAlign': 'center', 'padding': '8px', 'backgroundColor': 'rgba(0,10,20,0.8)', 'fontSize': '11px'}),
         ], style={'backgroundColor': '#050510', 'padding': '15px', 'height': '100vh', 'fontFamily': 'Arial'})
