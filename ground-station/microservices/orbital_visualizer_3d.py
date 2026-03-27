@@ -217,14 +217,8 @@ class OrbitalVisualizer3D:
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
     def _create_textured_sphere(self, radius: float):
-        """Create Earth with texture using Surface trace."""
-        import requests
-        from io import BytesIO
-        import base64
-        
-        texture_url = "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/Blue_Marble_2002.png/1280px-Blue_Marble_2002.png"
-        
-        n_pts = 100
+        """Create Earth with realistic coloring using Scatter3d for better visualization."""
+        n_pts = 60
         
         theta = np.linspace(0, 2 * np.pi, n_pts)
         phi = np.linspace(0, np.pi, n_pts)
@@ -234,37 +228,62 @@ class OrbitalVisualizer3D:
         y = radius * np.sin(phi) * np.sin(theta)
         z = radius * np.cos(phi)
         
-        texture_base64 = None
-        try:
-            response = requests.get(texture_url, timeout=10)
-            if response.status_code == 200:
-                img_bytes = BytesIO(response.content)
-                import base64
-                texture_base64 = base64.b64encode(response.content).decode()
-        except Exception:
-            texture_base64 = None
-        
         surfacecolor = np.zeros((n_pts, n_pts))
+        
         for i in range(n_pts):
             for j in range(n_pts):
                 lat = 90 - i * 180 / (n_pts - 1)
-                is_land, _ = self._get_continent_type(lat, 0)
-                surfacecolor[i, j] = 0.5 if is_land else 0.0
-        
-        surfacecolor = surfacecolor.flatten()
+                lon = j * 360 / (n_pts - 1) - 180
+                is_land, continent = self._get_continent_type(lat, lon)
+                
+                if is_land:
+                    if continent == 'americas':
+                        surfacecolor[i, j] = 0.55
+                    elif continent == 'europe_africa':
+                        surfacecolor[i, j] = 0.65
+                    elif continent == 'asia':
+                        surfacecolor[i, j] = 0.50
+                    elif continent == 'australia':
+                        surfacecolor[i, j] = 0.58
+                    elif continent == 'greenland':
+                        surfacecolor[i, j] = 0.85
+                    elif continent == 'antarctica':
+                        surfacecolor[i, j] = 0.92
+                    else:
+                        surfacecolor[i, j] = 0.45
+                else:
+                    surfacecolor[i, j] = 0.1
         
         trace = go.Surface(
             x=x, y=y, z=z,
             surfacecolor=surfacecolor,
             colorscale=[
-                [0.0, '#1a5276'],
-                [0.5, '#3498db'],
-                [0.5001, '#2d5016'],
-                [1.0, '#4a7c3f']
+                [0.00, '#0a2a4a'],
+                [0.15, '#1a5a8a'],
+                [0.25, '#2980b9'],
+                [0.35, '#5dade2'],
+                [0.45, '#85c1e9'],
+                [0.48, '#aed6f1'],
+                [0.50, '#2d5016'],
+                [0.55, '#3d6b35'],
+                [0.60, '#4a7c3f'],
+                [0.65, '#5c8a4a'],
+                [0.70, '#6b9a56'],
+                [0.75, '#7cb342'],
+                [0.80, '#8bc34a'],
+                [0.85, '#9ccc65'],
+                [0.90, '#c8e6c9'],
+                [0.95, '#f5f5f5'],
+                [1.00, '#ffffff']
             ],
             showscale=False,
             name='Earth',
-            hoverinfo='skip'
+            hoverinfo='skip',
+            lighting=dict(
+                ambient=0.2,
+                diffuse=0.8,
+                specular=0.1
+            )
         )
         
         return trace, x, y, z
