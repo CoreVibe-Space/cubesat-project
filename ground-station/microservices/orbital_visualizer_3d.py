@@ -217,8 +217,14 @@ class OrbitalVisualizer3D:
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
     def _create_textured_sphere(self, radius: float):
-        """Create a textured sphere with realistic Earth colors."""
-        n_pts = 180
+        """Create Earth with texture using Surface trace."""
+        import requests
+        from io import BytesIO
+        import base64
+        
+        texture_url = "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/Blue_Marble_2002.png/1280px-Blue_Marble_2002.png"
+        
+        n_pts = 100
         
         theta = np.linspace(0, 2 * np.pi, n_pts)
         phi = np.linspace(0, np.pi, n_pts)
@@ -228,84 +234,40 @@ class OrbitalVisualizer3D:
         y = radius * np.sin(phi) * np.sin(theta)
         z = radius * np.cos(phi)
         
-        lat_grid = 90 - np.degrees(phi)
-        lon_grid = (np.degrees(theta) + 180) % 360 - 180
+        texture_base64 = None
+        try:
+            response = requests.get(texture_url, timeout=10)
+            if response.status_code == 200:
+                img_bytes = BytesIO(response.content)
+                import base64
+                texture_base64 = base64.b64encode(response.content).decode()
+        except Exception:
+            texture_base64 = None
         
-        intensity = np.zeros_like(x)
+        surfacecolor = np.zeros((n_pts, n_pts))
+        for i in range(n_pts):
+            for j in range(n_pts):
+                lat = 90 - i * 180 / (n_pts - 1)
+                is_land, _ = self._get_continent_type(lat, 0)
+                surfacecolor[i, j] = 0.5 if is_land else 0.0
         
-        for i in range(x.shape[0]):
-            for j in range(x.shape[1]):
-                lat = lat_grid[i, j]
-                lon = lon_grid[i, j]
-                
-                is_land, continent = self._get_continent_type(lat, lon)
-                
-                if is_land:
-                    if continent == 'americas':
-                        intensity[i, j] = 0.55 + 0.1 * np.random.rand()
-                    elif continent == 'europe_africa':
-                        intensity[i, j] = 0.65 + 0.1 * np.random.rand()
-                    elif continent == 'asia':
-                        intensity[i, j] = 0.50 + 0.1 * np.random.rand()
-                    elif continent == 'australia':
-                        intensity[i, j] = 0.60 + 0.1 * np.random.rand()
-                    elif continent == 'greenland':
-                        intensity[i, j] = 0.85
-                    elif continent == 'antarctica':
-                        intensity[i, j] = 0.95
-                    else:
-                        intensity[i, j] = 0.45 + 0.1 * np.random.rand()
-                else:
-                    intensity[i, j] = -0.3 + 0.1 * np.random.rand()
+        surfacecolor = surfacecolor.flatten()
         
-        intensity = intensity.flatten()
-        
-        vertices = np.column_stack([x.flatten(), y.flatten(), z.flatten()])
-        
-        i_vals = []
-        j_vals = []
-        k_vals = []
-        
-        for i in range(n_pts - 1):
-            for j in range(n_pts - 1):
-                idx = i * n_pts + j
-                i_vals.extend([idx, idx + 1, idx + n_pts])
-                j_vals.extend([idx + 1, idx + n_pts + 1, idx + n_pts])
-                k_vals.extend([idx + n_pts, idx, idx + 1])
-        
-        mesh = go.Mesh3d(
-            x=vertices[:, 0],
-            y=vertices[:, 1],
-            z=vertices[:, 2],
-            i=i_vals, j=j_vals, k=k_vals,
-            intensity=intensity,
+        trace = go.Surface(
+            x=x, y=y, z=z,
+            surfacecolor=surfacecolor,
             colorscale=[
-                [0.0, '#0d3352'],
-                [0.25, '#1a5276'],
-                [0.4, '#2874a6'],
-                [0.48, '#3498db'],
-                [0.52, '#3498db'],
-                [0.58, '#5d8a3e'],
-                [0.68, '#4a7c3f'],
-                [0.78, '#5c8a4a'],
-                [0.88, '#6b9a56'],
-                [0.95, '#8bb872'],
-                [1.0, '#a8d08d']
+                [0.0, '#1a5276'],
+                [0.5, '#3498db'],
+                [0.5001, '#2d5016'],
+                [1.0, '#4a7c3f']
             ],
             showscale=False,
             name='Earth',
-            hoverinfo='skip',
-            lighting=dict(
-                ambient=0.4,
-                diffuse=0.7,
-                fresnel=0.1,
-                specular=0.2,
-                roughness=0.9
-            ),
-            lightposition=dict(x=100, y=100, z=50)
+            hoverinfo='skip'
         )
         
-        return mesh, x, y, z
+        return trace, x, y, z
     
     def _get_continent_type(self, lat: float, lon: float) -> tuple:
         """Get continent type for given coordinates."""
@@ -337,6 +299,61 @@ class OrbitalVisualizer3D:
                     return True, 'australia'
         
         return False, None
+    
+    def _create_simple_earth(self, radius: float):
+        """Create simple Earth if texture fails."""
+        n_pts = 80
+        theta = np.linspace(0, 2 * np.pi, n_pts)
+        phi = np.linspace(0, np.pi, n_pts)
+        theta, phi = np.meshgrid(theta, phi)
+        
+        x = radius * np.sin(phi) * np.cos(theta)
+        y = radius * np.sin(phi) * np.sin(theta)
+        z = radius * np.cos(phi)
+        
+        vertices = np.column_stack([x.flatten(), y.flatten(), z.flatten()])
+        
+        i_vals = []
+        j_vals = []
+        k_vals = []
+        
+        for i in range(n_pts - 1):
+            for j in range(n_pts - 1):
+                idx = i * n_pts + j
+                i_vals.extend([idx, idx + 1, idx + n_pts])
+                j_vals.extend([idx + 1, idx + n_pts + 1, idx + n_pts])
+                k_vals.extend([idx + n_pts, idx, idx + 1])
+        
+        intensity = []
+        lat_grid = 90 - np.degrees(phi)
+        lon_grid = np.degrees(theta)
+        
+        for i in range(n_pts):
+            for j in range(n_pts):
+                lat = lat_grid[i, j]
+                lon = lon_grid[i, j]
+                is_land, _ = self._get_continent_type(lat, lon)
+                intensity.append(0.3 if is_land else -0.5)
+        
+        mesh = go.Mesh3d(
+            x=vertices[:, 0],
+            y=vertices[:, 1],
+            z=vertices[:, 2],
+            i=i_vals, j=j_vals, k=k_vals,
+            intensity=intensity,
+            colorscale=[
+                [0.0, '#1a4d7a'],
+                [0.45, '#3498db'],
+                [0.5, '#5d8a3e'],
+                [0.7, '#4a7c3f'],
+                [1.0, '#6b9a56']
+            ],
+            showscale=False,
+            name='Earth',
+            hoverinfo='skip'
+        )
+        
+        return mesh
     
     def _create_grid_lines(self):
         """Create latitude and longitude grid lines on Earth."""
@@ -414,8 +431,7 @@ class OrbitalVisualizer3D:
         """Create the 3D figure."""
         fig = go.Figure()
         
-        mesh, ex, ey, ez = self._create_textured_sphere(self.EARTH_RADIUS)
-        fig.add_trace(mesh)
+        trace, ex, ey, ez = self._create_textured_sphere(self.EARTH_RADIUS)
         
         fig.add_trace(go.Surface(
             x=ex * 1.002, y=ey * 1.002, z=ez * 1.002,
