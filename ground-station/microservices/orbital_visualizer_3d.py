@@ -216,9 +216,9 @@ class OrbitalVisualizer3D:
         
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
-    def _create_textured_sphere(self, radius: float, texture_url: str):
-        """Create a textured sphere using Mesh3d with UV mapping."""
-        n_pts = 200
+    def _create_textured_sphere(self, radius: float):
+        """Create a textured sphere with realistic Earth colors."""
+        n_pts = 150
         
         theta = np.linspace(0, 2 * np.pi, n_pts)
         phi = np.linspace(0, np.pi, n_pts)
@@ -227,6 +227,24 @@ class OrbitalVisualizer3D:
         x = radius * np.sin(phi) * np.cos(theta)
         y = radius * np.sin(phi) * np.sin(theta)
         z = radius * np.cos(phi)
+        
+        lat_grid = 90 - np.degrees(phi)
+        lon_grid = np.degrees(theta)
+        
+        land_mask = self._get_land_mask(lat_grid, lon_grid)
+        
+        intensity = np.zeros_like(x)
+        for i in range(x.shape[0]):
+            for j in range(x.shape[1]):
+                lat = lat_grid[i, j]
+                lon = lon_grid[i, j]
+                
+                if self._is_land(lat, lon):
+                    intensity[i, j] = 0.3 + 0.2 * np.random.rand()
+                else:
+                    intensity[i, j] = -0.5 - 0.3 * np.random.rand()
+        
+        intensity = intensity.flatten()
         
         vertices = np.column_stack([x.flatten(), y.flatten(), z.flatten()])
         
@@ -241,28 +259,60 @@ class OrbitalVisualizer3D:
                 j_vals.extend([idx + 1, idx + n_pts + 1, idx + n_pts])
                 k_vals.extend([idx + n_pts, idx, idx + 1])
         
-        i_vals = np.array(i_vals)
-        j_vals = np.array(j_vals)
-        k_vals = np.array(k_vals)
-        
-        u = (np.arctan2(vertices[:, 1], vertices[:, 0]) + np.pi) / (2 * np.pi)
-        v = (vertices[:, 2] / radius + 1) / 2
-        
-        intensity = np.zeros(len(vertices))
-        
         mesh = go.Mesh3d(
             x=vertices[:, 0],
             y=vertices[:, 1],
             z=vertices[:, 2],
             i=i_vals, j=j_vals, k=k_vals,
             intensity=intensity,
-            colorscale='Earth',
+            colorscale=[
+                [0.0, '#1a4d7a'],
+                [0.3, '#2e6b9e'],
+                [0.45, '#3d8ab8'],
+                [0.5, '#2a5a3a'],
+                [0.6, '#4a8a4a'],
+                [0.7, '#3d6b35'],
+                [0.85, '#5a9a5a'],
+                [1.0, '#6aab6a']
+            ],
             showscale=False,
             name='Earth',
-            hoverinfo='skip'
+            hoverinfo='skip',
+            lighting=dict(
+                ambient=0.3,
+                diffuse=0.8,
+                fresnel=0.1,
+                specular=0.3,
+                roughness=0.8
+            ),
+            lightposition=dict(x=100, y=100, z=50)
         )
         
         return mesh, x, y, z
+    
+    def _is_land(self, lat: float, lon: float) -> bool:
+        """Simple land detection for major continents."""
+        land_regions = [
+            (-90, 90, -180, -60),
+            (-60, 90, -60, 30),
+            (-90, 90, 30, 180),
+            (-60, 35, -80, -35),
+            (35, 70, -10, 40),
+            (20, 55, 100, 150),
+        ]
+        
+        for lat_min, lat_max, lon_min, lon_max in land_regions:
+            if lat_min <= lat <= lat_max and lon_min <= lon <= lon_max:
+                return True
+        return False
+    
+    def _get_land_mask(self, lat_grid, lon_grid):
+        """Get land mask for the grid."""
+        mask = np.zeros_like(lat_grid, dtype=bool)
+        for i in range(lat_grid.shape[0]):
+            for j in range(lat_grid.shape[1]):
+                mask[i, j] = self._is_land(lat_grid[i, j], lon_grid[i, j])
+        return mask
     
     def _create_grid_lines(self):
         """Create latitude and longitude grid lines on Earth."""
@@ -340,7 +390,7 @@ class OrbitalVisualizer3D:
         """Create the 3D figure."""
         fig = go.Figure()
         
-        mesh, ex, ey, ez = self._create_textured_sphere(self.EARTH_RADIUS, self.EARTH_TEXTURE_URL)
+        mesh, ex, ey, ez = self._create_textured_sphere(self.EARTH_RADIUS)
         fig.add_trace(mesh)
         
         fig.add_trace(go.Surface(
