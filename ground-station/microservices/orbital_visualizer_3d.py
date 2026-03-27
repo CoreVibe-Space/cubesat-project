@@ -218,7 +218,7 @@ class OrbitalVisualizer3D:
     
     def _create_textured_sphere(self, radius: float):
         """Create a textured sphere with realistic Earth colors."""
-        n_pts = 150
+        n_pts = 180
         
         theta = np.linspace(0, 2 * np.pi, n_pts)
         phi = np.linspace(0, np.pi, n_pts)
@@ -229,20 +229,34 @@ class OrbitalVisualizer3D:
         z = radius * np.cos(phi)
         
         lat_grid = 90 - np.degrees(phi)
-        lon_grid = np.degrees(theta)
-        
-        land_mask = self._get_land_mask(lat_grid, lon_grid)
+        lon_grid = (np.degrees(theta) + 180) % 360 - 180
         
         intensity = np.zeros_like(x)
+        
         for i in range(x.shape[0]):
             for j in range(x.shape[1]):
                 lat = lat_grid[i, j]
                 lon = lon_grid[i, j]
                 
-                if self._is_land(lat, lon):
-                    intensity[i, j] = 0.3 + 0.2 * np.random.rand()
+                is_land, continent = self._get_continent_type(lat, lon)
+                
+                if is_land:
+                    if continent == 'americas':
+                        intensity[i, j] = 0.55 + 0.1 * np.random.rand()
+                    elif continent == 'europe_africa':
+                        intensity[i, j] = 0.65 + 0.1 * np.random.rand()
+                    elif continent == 'asia':
+                        intensity[i, j] = 0.50 + 0.1 * np.random.rand()
+                    elif continent == 'australia':
+                        intensity[i, j] = 0.60 + 0.1 * np.random.rand()
+                    elif continent == 'greenland':
+                        intensity[i, j] = 0.85
+                    elif continent == 'antarctica':
+                        intensity[i, j] = 0.95
+                    else:
+                        intensity[i, j] = 0.45 + 0.1 * np.random.rand()
                 else:
-                    intensity[i, j] = -0.5 - 0.3 * np.random.rand()
+                    intensity[i, j] = -0.3 + 0.1 * np.random.rand()
         
         intensity = intensity.flatten()
         
@@ -266,53 +280,63 @@ class OrbitalVisualizer3D:
             i=i_vals, j=j_vals, k=k_vals,
             intensity=intensity,
             colorscale=[
-                [0.0, '#1a4d7a'],
-                [0.3, '#2e6b9e'],
-                [0.45, '#3d8ab8'],
-                [0.5, '#2a5a3a'],
-                [0.6, '#4a8a4a'],
-                [0.7, '#3d6b35'],
-                [0.85, '#5a9a5a'],
-                [1.0, '#6aab6a']
+                [0.0, '#0d3352'],
+                [0.25, '#1a5276'],
+                [0.4, '#2874a6'],
+                [0.48, '#3498db'],
+                [0.52, '#3498db'],
+                [0.58, '#5d8a3e'],
+                [0.68, '#4a7c3f'],
+                [0.78, '#5c8a4a'],
+                [0.88, '#6b9a56'],
+                [0.95, '#8bb872'],
+                [1.0, '#a8d08d']
             ],
             showscale=False,
             name='Earth',
             hoverinfo='skip',
             lighting=dict(
-                ambient=0.3,
-                diffuse=0.8,
+                ambient=0.4,
+                diffuse=0.7,
                 fresnel=0.1,
-                specular=0.3,
-                roughness=0.8
+                specular=0.2,
+                roughness=0.9
             ),
             lightposition=dict(x=100, y=100, z=50)
         )
         
         return mesh, x, y, z
     
-    def _is_land(self, lat: float, lon: float) -> bool:
-        """Simple land detection for major continents."""
-        land_regions = [
-            (-90, 90, -180, -60),
-            (-60, 90, -60, 30),
-            (-90, 90, 30, 180),
-            (-60, 35, -80, -35),
-            (35, 70, -10, 40),
-            (20, 55, 100, 150),
-        ]
+    def _get_continent_type(self, lat: float, lon: float) -> tuple:
+        """Get continent type for given coordinates."""
+        lon_east = (lon + 180) % 360
         
-        for lat_min, lat_max, lon_min, lon_max in land_regions:
-            if lat_min <= lat <= lat_max and lon_min <= lon <= lon_max:
-                return True
-        return False
-    
-    def _get_land_mask(self, lat_grid, lon_grid):
-        """Get land mask for the grid."""
-        mask = np.zeros_like(lat_grid, dtype=bool)
-        for i in range(lat_grid.shape[0]):
-            for j in range(lat_grid.shape[1]):
-                mask[i, j] = self._is_land(lat_grid[i, j], lon_grid[i, j])
-        return mask
+        if lat < -60:
+            return True, 'antarctica'
+        
+        if 60 < lat and -60 < lon < -45:
+            return True, 'greenland'
+        
+        if -60 < lat < 60:
+            if -170 < lon < -50:
+                if lat > 15 or -80 < lat < 0:
+                    return True, 'americas'
+                elif -20 < lat < 15 and lon > -100:
+                    return True, 'americas'
+            
+            if -20 < lat < 60:
+                if -20 < lon < 55:
+                    return True, 'europe_africa'
+            
+            if 10 < lat < 80:
+                if 60 < lon < 180:
+                    return True, 'asia'
+            
+            if -45 < lat < -10:
+                if 110 < lon < 155:
+                    return True, 'australia'
+        
+        return False, None
     
     def _create_grid_lines(self):
         """Create latitude and longitude grid lines on Earth."""
