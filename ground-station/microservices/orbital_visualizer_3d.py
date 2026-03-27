@@ -426,7 +426,7 @@ class OrbitalVisualizer3D:
                 
                 html.Div([
                     html.H4("📊 STATUS", style={'color': '#ff8844', 'margin': '5px 0', 'fontSize': '14px'}),
-                    html.Div(id='status-data', style={'fontFamily': 'monospace', 'fontSize': '12px'})
+                    html.Div(id='status-data', style={'color': '#ffffff', 'fontFamily': 'monospace', 'fontSize': '12px'})
                 ], style={'width': '20%', 'padding': '10px', 'backgroundColor': 'rgba(0,20,40,0.9)', 'borderRadius': '8px', 'border': '1px solid rgba(0,150,255,0.3)'}),
                 
                 html.Div([
@@ -514,9 +514,9 @@ class OrbitalVisualizer3D:
             
             state_color = '#ff4444' if self._obc_state == 'CRITICAL' else '#44ff44' if self._obc_state == 'NORMAL' else '#ffff44'
             status = [
-                html.Div([html.Span("●", style={'color': state_color}), f" {self._obc_state}"]),
-                html.Div(f"Time: {self._sim_time:.1f}s"),
-                html.Div(f"Trail: {len(self._orbit_trail)} pts")
+                html.Div([html.Span("●", style={'color': state_color}), html.Span(f" {self._obc_state}", style={'color': '#ffffff'})]),
+                html.Div(html.Span(f"Time: {self._sim_time:.1f}s", style={'color': '#ffffff'})),
+                html.Div(html.Span(f"Trail: {len(self._orbit_trail)} pts", style={'color': '#aaaaaa'}))
             ]
             
             return fig, telemetry, orbital, status, camera_eye
