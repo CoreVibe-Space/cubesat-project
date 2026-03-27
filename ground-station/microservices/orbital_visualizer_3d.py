@@ -49,6 +49,8 @@ class OrbitalVisualizer3D:
         self._pitch = 0.0
         self._yaw = 0.0
         
+        self._sun_vector = (1, 0, 0)
+        
         self._orbit_trail = []
         self._max_trail = 500
         
@@ -121,6 +123,8 @@ class OrbitalVisualizer3D:
             self._pitch = math.radians(data.get("pitch", 0.0))
             self._yaw = math.radians(data.get("yaw", 0.0))
             
+            self._sun_vector = self._calculate_sun_vector()
+            
             self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
             if len(self._orbit_trail) > self._max_trail:
                 self._orbit_trail.pop(0)
@@ -176,6 +180,40 @@ class OrbitalVisualizer3D:
             ecef_z /= norm
         
         return (ecef_x, ecef_y, ecef_z)
+    
+    def _calculate_sun_vector(self) -> tuple:
+        """Calculate Sun direction vector in ECI frame using simplified astronomical calculation."""
+        now = datetime.now(timezone.utc)
+        
+        day_of_year = now.timetuple().tm_yday
+        hour = now.hour + now.minute / 60.0 + now.second / 3600.0
+        
+        B = 2 * math.pi * (day_of_year - 1) / 365.0
+        
+        EclLong = (280.460 + 0.9856474 * day_of_year) % 360
+        EclLong += 1.915 * math.sin(math.radians(B)) + 0.020 * math.sin(math.radians(2 * B))
+        EclLong = math.radians(EclLong)
+        
+        EclObl = math.radians(23.439 - 0.0000004 * day_of_year)
+        
+        sun_x_eci = math.cos(EclLong)
+        sun_y_eci = math.cos(EclObl) * math.sin(EclLong)
+        sun_z_eci = math.sin(EclObl) * math.sin(EclLong)
+        
+        GMST = (280.46061837 + 360.98564736629 * (now.timestamp() / 86400.0 + 2440587.5 - 2451545.0)) % 360
+        GMST_rad = math.radians(GMST)
+        
+        sun_x_ecef = sun_x_eci * math.cos(GMST_rad) + sun_y_eci * math.sin(GMST_rad)
+        sun_y_ecef = -sun_x_eci * math.sin(GMST_rad) + sun_y_eci * math.cos(GMST_rad)
+        sun_z_ecef = sun_z_eci
+        
+        norm = math.sqrt(sun_x_ecef**2 + sun_y_ecef**2 + sun_z_ecef**2)
+        if norm > 0:
+            sun_x_ecef /= norm
+            sun_y_ecef /= norm
+            sun_z_ecef /= norm
+        
+        return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
     def _create_earth_mesh(self, resolution: int = 60):
         """Create detailed Earth sphere mesh with grid."""
@@ -355,6 +393,34 @@ class OrbitalVisualizer3D:
             mode='lines',
             line=dict(color='#4444ff', width=4),
             name='Yaw',
+            hoverinfo='skip'
+        ))
+        
+        sun_vec = self._sun_vector
+        sun_end_x = sat_x + sun_vec[0] * 1500
+        sun_end_y = sat_y + sun_vec[1] * 1500
+        sun_end_z = sat_z + sun_vec[2] * 1500
+        fig.add_trace(go.Scatter3d(
+            x=[sat_x, sun_end_x],
+            y=[sat_y, sun_end_y],
+            z=[sat_z, sun_end_z],
+            mode='lines',
+            line=dict(color='#ffdd00', width=5),
+            name='Sun',
+            hoverinfo='skip'
+        ))
+        
+        sun_dist = math.sqrt((sun_end_x - sat_x)**2 + (sun_end_y - sat_y)**2 + (sun_end_z - sat_z)**2)
+        ray_end_x = sat_x + sun_vec[0] * sun_dist * 3
+        ray_end_y = sat_y + sun_vec[1] * sun_dist * 3
+        ray_end_z = sat_z + sun_vec[2] * sun_dist * 3
+        fig.add_trace(go.Scatter3d(
+            x=[sun_end_x, ray_end_x],
+            y=[sun_end_y, ray_end_y],
+            z=[sun_end_z, ray_end_z],
+            mode='lines',
+            line=dict(color='rgba(255, 221, 0, 0.3)', width=3),
+            name='Sun Ray',
             hoverinfo='skip'
         ))
         
