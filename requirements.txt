@@ -8,5 +8,5 @@ pyglet>=2.0
 arcade>=2.6
 sgp4>=2.25
 astropy>=6.0
-pyvista>=0.40
 plotly>=5.0
+dash>=2.0
