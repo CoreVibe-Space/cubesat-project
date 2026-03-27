@@ -45,6 +45,10 @@ class OrbitalVisualizer3D:
         self._obc_state = "BOOT"
         self._velocity = 7.6
         
+        self._roll = 0.0
+        self._pitch = 0.0
+        self._yaw = 0.0
+        
         self._orbit_trail = []
         self._max_trail = 500
         
@@ -113,6 +117,10 @@ class OrbitalVisualizer3D:
             self._velocity = vel if isinstance(vel, (int, float)) else 7.6
             self._sim_time = data.get("simulation_time", 0.0)
             
+            self._roll = math.radians(data.get("roll", 0.0))
+            self._pitch = math.radians(data.get("pitch", 0.0))
+            self._yaw = math.radians(data.get("yaw", 0.0))
+            
             self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
             if len(self._orbit_trail) > self._max_trail:
                 self._orbit_trail.pop(0)
@@ -133,6 +141,41 @@ class OrbitalVisualizer3D:
         z = r * math.sin(lat_rad)
         
         return (x, y, z)
+    
+    def _calculate_attitude_vector(self, sat_x: float, sat_y: float, sat_z: float, 
+                                   angle: float, axis: str) -> tuple:
+        """Calculate attitude vector in ECEF coordinates."""
+        r = math.sqrt(sat_x**2 + sat_y**2 + sat_z**2)
+        
+        if r < 0.001:
+            return (0, 0, 0)
+        
+        lat = math.asin(sat_z / r)
+        lon = math.atan2(sat_y, sat_x)
+        
+        if axis == 'x':
+            local_vec = (math.cos(angle), 0, -math.sin(angle))
+        elif axis == 'y':
+            local_vec = (0, math.cos(angle), 0)
+        else:
+            local_vec = (0, 0, math.cos(angle))
+        
+        cos_lat = math.cos(lat)
+        sin_lat = math.sin(lat)
+        cos_lon = math.cos(lon)
+        sin_lon = math.sin(lon)
+        
+        ecef_x = local_vec[0] * cos_lat * cos_lon - local_vec[2] * sin_lat * cos_lon
+        ecef_y = local_vec[0] * cos_lat * sin_lon - local_vec[2] * sin_lat * sin_lon
+        ecef_z = local_vec[0] * sin_lat + local_vec[2] * cos_lat
+        
+        norm = math.sqrt(ecef_x**2 + ecef_y**2 + ecef_z**2)
+        if norm > 0:
+            ecef_x /= norm
+            ecef_y /= norm
+            ecef_z /= norm
+        
+        return (ecef_x, ecef_y, ecef_z)
     
     def _create_earth_mesh(self, resolution: int = 60):
         """Create detailed Earth sphere mesh with grid."""
@@ -272,19 +315,46 @@ class OrbitalVisualizer3D:
         fig.add_trace(go.Scatter3d(
             x=[sat_x], y=[sat_y], z=[sat_z],
             mode='markers+text',
-            marker=dict(size=12, color='gold', symbol='diamond', line=dict(color='white', width=2)),
+            marker=dict(size=15, color='gold', symbol='diamond', line=dict(color='white', width=2)),
             text=['CUBESAT'],
             textposition='top center',
             textfont=dict(color='white', size=12),
             name='Satellite',
-            hovertemplate=f'Lat: {self._latitude:.2f}°<br>Lon: {self._longitude:.2f}°<br>Alt: {self._altitude:.1f} km'
+            hovertemplate=f'Lat: {self._latitude:.2f}°<br>Lon: {self._longitude:.2f}°<br>Alt: {self._altitude:.1f} km<br>Roll: {math.degrees(self._roll):.1f}°<br>Pitch: {math.degrees(self._pitch):.1f}°<br>Yaw: {math.degrees(self._yaw):.1f}°'
         ))
         
+        vector_scale = 500
+        
+        roll_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, self._roll, 'x')
         fig.add_trace(go.Scatter3d(
-            x=[sat_x * 1.1], y=[sat_y * 1.1], z=[sat_z * 1.1],
-            mode='markers',
-            marker=dict(size=20, color='rgba(255,255,0,0.1)', symbol='circle'),
-            showlegend=False,
+            x=[sat_x, sat_x + roll_vec[0] * vector_scale],
+            y=[sat_y, sat_y + roll_vec[1] * vector_scale],
+            z=[sat_z, sat_z + roll_vec[2] * vector_scale],
+            mode='lines',
+            line=dict(color='#ff4444', width=4),
+            name='Roll',
+            hoverinfo='skip'
+        ))
+        
+        pitch_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, self._pitch, 'y')
+        fig.add_trace(go.Scatter3d(
+            x=[sat_x, sat_x + pitch_vec[0] * vector_scale],
+            y=[sat_y, sat_y + pitch_vec[1] * vector_scale],
+            z=[sat_z, sat_z + pitch_vec[2] * vector_scale],
+            mode='lines',
+            line=dict(color='#44ff44', width=4),
+            name='Pitch',
+            hoverinfo='skip'
+        ))
+        
+        yaw_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, self._yaw, 'z')
+        fig.add_trace(go.Scatter3d(
+            x=[sat_x, sat_x + yaw_vec[0] * vector_scale],
+            y=[sat_y, sat_y + yaw_vec[1] * vector_scale],
+            z=[sat_z, sat_z + yaw_vec[2] * vector_scale],
+            mode='lines',
+            line=dict(color='#4444ff', width=4),
+            name='Yaw',
             hoverinfo='skip'
         ))
         
