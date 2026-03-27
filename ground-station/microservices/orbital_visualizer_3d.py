@@ -217,76 +217,69 @@ class OrbitalVisualizer3D:
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
     def _create_textured_sphere(self, radius: float):
-        """Create Earth with realistic coloring using Scatter3d for better visualization."""
-        n_pts = 60
+        """Create Earth with realistic coloring using multiple Scatter3d traces."""
+        traces = []
         
-        theta = np.linspace(0, 2 * np.pi, n_pts)
-        phi = np.linspace(0, np.pi, n_pts)
-        theta, phi = np.meshgrid(theta, phi)
+        lat_step = 2
+        lon_step = 2
         
-        x = radius * np.sin(phi) * np.cos(theta)
-        y = radius * np.sin(phi) * np.sin(theta)
-        z = radius * np.cos(phi)
+        lats = np.arange(-90, 91, lat_step)
+        lons = np.arange(-180, 181, lon_step)
         
-        surfacecolor = np.zeros((n_pts, n_pts))
-        
-        for i in range(n_pts):
-            for j in range(n_pts):
-                lat = 90 - i * 180 / (n_pts - 1)
-                lon = j * 360 / (n_pts - 1) - 180
+        for lat in lats:
+            for lon in lons:
+                x = radius * math.cos(math.radians(lat)) * math.cos(math.radians(lon))
+                y = radius * math.cos(math.radians(lat)) * math.sin(math.radians(lon))
+                z = radius * math.sin(math.radians(lat))
+                
                 is_land, continent = self._get_continent_type(lat, lon)
                 
                 if is_land:
                     if continent == 'americas':
-                        surfacecolor[i, j] = 0.55
+                        color = '#5d8a3e'
                     elif continent == 'europe_africa':
-                        surfacecolor[i, j] = 0.65
+                        color = '#4a7c3f'
                     elif continent == 'asia':
-                        surfacecolor[i, j] = 0.50
+                        color = '#3d6b35'
                     elif continent == 'australia':
-                        surfacecolor[i, j] = 0.58
+                        color = '#6b9a56'
                     elif continent == 'greenland':
-                        surfacecolor[i, j] = 0.85
+                        color = '#d4e6f1'
                     elif continent == 'antarctica':
-                        surfacecolor[i, j] = 0.92
+                        color = '#f5f5f5'
                     else:
-                        surfacecolor[i, j] = 0.45
+                        color = '#5c8a4a'
                 else:
-                    surfacecolor[i, j] = 0.1
+                    depth = abs(lat)
+                    if depth < 20:
+                        color = '#2874a6'
+                    elif depth < 40:
+                        color = '#1a5276'
+                    else:
+                        color = '#0a2a4a'
+                
+                traces.append((x, y, z, color))
         
-        trace = go.Surface(
-            x=x, y=y, z=z,
-            surfacecolor=surfacecolor,
-            colorscale=[
-                [0.00, '#0a2a4a'],
-                [0.15, '#1a5a8a'],
-                [0.25, '#2980b9'],
-                [0.35, '#5dade2'],
-                [0.45, '#85c1e9'],
-                [0.48, '#aed6f1'],
-                [0.50, '#2d5016'],
-                [0.55, '#3d6b35'],
-                [0.60, '#4a7c3f'],
-                [0.65, '#5c8a4a'],
-                [0.70, '#6b9a56'],
-                [0.75, '#7cb342'],
-                [0.80, '#8bc34a'],
-                [0.85, '#9ccc65'],
-                [0.90, '#c8e6c9'],
-                [0.95, '#f5f5f5'],
-                [1.00, '#ffffff']
-            ],
-            showscale=False,
+        all_x = [t[0] for t in traces]
+        all_y = [t[1] for t in traces]
+        all_z = [t[2] for t in traces]
+        all_colors = [t[3] for t in traces]
+        
+        trace = go.Scatter3d(
+            x=all_x,
+            y=all_y,
+            z=all_z,
+            mode='markers',
+            marker=dict(
+                size=3,
+                color=all_colors,
+                opacity=1
+            ),
             name='Earth',
-            hoverinfo='skip',
-            lighting=dict(
-                ambient=0.2,
-                diffuse=0.8,
-                specular=0.1
-            )
+            hoverinfo='skip'
         )
         
-        return trace, x, y, z
+        return trace, all_x, all_y, all_z
     
     def _get_continent_type(self, lat: float, lon: float) -> tuple:
         """Get continent type for given coordinates."""
@@ -450,18 +443,29 @@ class OrbitalVisualizer3D:
         """Create the 3D figure."""
         fig = go.Figure()
         
-        trace, ex, ey, ez = self._create_textured_sphere(self.EARTH_RADIUS)
+        earth_trace, _, _, _ = self._create_textured_sphere(self.EARTH_RADIUS)
+        fig.add_trace(earth_trace)
+        
+        n_atm = 40
+        atm_theta = np.linspace(0, 2 * np.pi, n_atm)
+        atm_phi = np.linspace(0, np.pi, n_atm)
+        atm_theta, atm_phi = np.meshgrid(atm_theta, atm_phi)
+        
+        atm_r = self.EARTH_RADIUS * 1.01
+        atm_x = atm_r * np.sin(atm_phi) * np.cos(atm_theta)
+        atm_y = atm_r * np.sin(atm_phi) * np.sin(atm_theta)
+        atm_z = atm_r * np.cos(atm_phi)
         
         fig.add_trace(go.Surface(
-            x=ex * 1.002, y=ey * 1.002, z=ez * 1.002,
-            colorscale=[[0, 'rgba(100,150,255,0.2)'], [1, 'rgba(100,150,255,0.2)']],
+            x=atm_x, y=atm_y, z=atm_z,
+            colorscale=[[0, 'rgba(100,150,255,0.08)'], [1, 'rgba(100,150,255,0.08)']],
             showscale=False,
             name='Atmosphere',
             hoverinfo='skip'
         ))
         
-        for trace in self._create_grid_lines():
-            fig.add_trace(trace)
+        for g in self._create_grid_lines():
+            fig.add_trace(g)
         
         x_orbit, y_orbit, z_orbit = self._create_orbital_plane(inclination=51.6, raan=235.0)
         
