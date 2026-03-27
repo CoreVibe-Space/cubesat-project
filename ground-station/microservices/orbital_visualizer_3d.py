@@ -11,6 +11,8 @@ import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 
+import numpy as np
+
 try:
     import pyvista as pv
     PYVISTA_AVAILABLE = True
@@ -21,7 +23,6 @@ except ImportError:
 class OrbitalVisualizer3D:
     """
     3D visualization of orbital trajectory using PyVista.
-    Works on macOS with proper offscreen rendering.
     """
     
     EARTH_RADIUS = 6371.0
@@ -30,14 +31,7 @@ class OrbitalVisualizer3D:
     
     def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555,
                  update_fps: int = 30):
-        """
-        Initialize 3D visualizer.
-        
-        Args:
-            broker_host: Broker host address
-            broker_port: Broker port
-            update_fps: Target frame rate
-        """
+        """Initialize 3D visualizer."""
         self.logger = logging.getLogger("orbital_visualizer_3d")
         self.broker_host = broker_host
         self.broker_port = broker_port
@@ -49,7 +43,6 @@ class OrbitalVisualizer3D:
         
         self._satellite_pos = (0, 0, 0)
         self._orbit_points = []
-        self._max_orbit_points = 1000
         
         self._latitude = 0.0
         self._longitude = 0.0
@@ -134,10 +127,6 @@ class OrbitalVisualizer3D:
             self._satellite_pos = self._lat_lon_alt_to_3d(
                 self._latitude, self._longitude, self._altitude
             )
-            
-            self._orbit_points.append(self._satellite_pos)
-            if len(self._orbit_points) > self._max_orbit_points:
-                self._orbit_points.pop(0)
         
         elif topic == "telemetry":
             data = msg.get("data", msg)
@@ -157,117 +146,6 @@ class OrbitalVisualizer3D:
         
         return (x, y, z)
     
-    def _create_earth(self) -> pv.PolyData:
-        """Create Earth sphere."""
-        sphere = pv.Sphere(radius=1.0, theta_resolution=64, phi_resolution=64)
-        return sphere
-    
-    def _create_orbit_path(self) -> pv.PolyData:
-        """Create orbit path from collected points."""
-        if len(self._orbit_points) < 2:
-            return pv.PolyData()
-        
-        orbit_radius = (self.EARTH_RADIUS + self.ORBIT_ALTITUDE) * self.SCALE
-        
-        angles = [math.atan2(p[1], p[0]) for p in self._orbit_points]
-        if not angles:
-            return pv.PolyData()
-        
-        points = []
-        for angle in range(0, 360, 2):
-            rad = math.radians(angle)
-            points.append([
-                orbit_radius * math.cos(rad),
-                orbit_radius * math.sin(rad),
-                0
-            ])
-        
-        return pv.PolyData(points)
-    
-    def _create_satellite(self) -> pv.PolyData:
-        """Create satellite representation."""
-        return pv.Sphere(radius=0.02, theta_resolution=16, phi_resolution=16)
-    
-    def _setup_plotter(self) -> pv.Plotter:
-        """Setup PyVista plotter."""
-        import platform
-        is_macos = platform.system() == "Darwin"
-        
-        plotter = pv.Plotter(
-            window_size=[1280, 720],
-            off_screen=False,
-            notebook=False
-        )
-        
-        plotter.set_background("#050520")
-        
-        plotter.add_axes(
-            interactive=True,
-            line_width=2,
-            color="white"
-        )
-        
-        plotter.add_text(
-            "CubeSat HIL - 3D Orbital Visualizer",
-            position="upper_left",
-            font_size=14,
-            color="white"
-        )
-        
-        return plotter
-    
-    def _update_visualization(self) -> None:
-        """Update 3D visualization."""
-        if self._plotter is None:
-            return
-        
-        self._plotter.clear()
-        
-        earth = self._create_earth()
-        self._plotter.add_mesh(
-            earth,
-            color="#1E90FF",
-            opacity=1.0,
-            show_edges=False
-        )
-        
-        if len(self._orbit_points) > 1:
-            orbit_mesh = self._create_orbit_path()
-            self._plotter.add_mesh(
-                orbit_mesh,
-                color="#00FF00",
-                line_width=2,
-                opacity=0.5
-            )
-        
-        satellite = self._create_satellite()
-        satellite.translate(self._satellite_pos)
-        self._plotter.add_mesh(
-            satellite,
-            color="#FFD700",
-            show_edges=False
-        )
-        
-        info_text = (
-            f"Lat: {self._latitude:.2f}°  "
-            f"Lon: {self._longitude:.2f}°  "
-            f"Alt: {self._altitude:.1f} km\n"
-            f"State: {self._obc_state}  "
-            f"Time: {self._sim_time:.1f}s"
-        )
-        
-        self._plotter.add_text(
-            info_text,
-            position="lower_left",
-            font_size=10,
-            color="#AAAAAA"
-        )
-        
-        try:
-            self._plotter.render()
-        except Exception as e:
-            self.logger.debug(f"Render error: {e}")
-    
     def run(self) -> None:
         """Run the visualizer."""
         if not PYVISTA_AVAILABLE:
@@ -282,7 +160,53 @@ class OrbitalVisualizer3D:
         self.logger.info("Starting 3D visualization")
         
         try:
-            self._plotter = self._setup_plotter()
+            self._plotter = pv.Plotter(
+                window_size=[1280, 720],
+                off_screen=False
+            )
+            self._plotter.set_background("#050520")
+            
+            self._plotter.add_axes(interactive=True)
+            
+            earth = pv.Sphere(radius=1.0, theta_resolution=64, phi_resolution=64)
+            self._plotter.add_mesh(
+                earth,
+                color="#1E90FF",
+                opacity=1.0,
+                show_edges=False,
+                name="earth"
+            )
+            
+            orbit_radius = (self.EARTH_RADIUS + self.ORBIT_ALTITUDE) * self.SCALE
+            theta = np.linspace(0, 2 * np.pi, 100)
+            x = orbit_radius * np.cos(theta)
+            y = orbit_radius * np.sin(theta)
+            z = np.zeros_like(theta)
+            points = np.column_stack([x, y, z])
+            
+            orbit = pv.PolyData(points)
+            self._plotter.add_mesh(
+                orbit,
+                color="#00FF00",
+                line_width=2,
+                opacity=0.6,
+                name="orbit"
+            )
+            
+            satellite = pv.Sphere(radius=0.03, center=(0, 0, 0))
+            self._plotter.add_mesh(
+                satellite,
+                color="#FFD700",
+                show_edges=False,
+                name="satellite"
+            )
+            
+            self._plotter.add_text(
+                "CubeSat HIL - 3D Orbital Visualizer",
+                position="upper_left",
+                font_size=14,
+                color="white"
+            )
             
             receive_thread = threading.Thread(
                 target=self._receive_messages,
@@ -290,18 +214,40 @@ class OrbitalVisualizer3D:
             )
             receive_thread.start()
             
-            self._plotter.show(
-                title="CubeSat HIL - 3D Orbital Visualizer",
-                auto_close=False,
-                interactive=True
+            update_thread = threading.Thread(
+                target=self._update_loop,
+                daemon=True
             )
+            update_thread.start()
+            
+            self._plotter.update_scalars = False
+            
+            self._plotter.show(title="CubeSat HIL - 3D Orbital Visualizer", auto_close=False, interactive=True)
             
         except Exception as e:
-            self.logger.warning(f"Display error (may be headless): {e}")
+            self.logger.warning(f"Display error: {e}")
             self._run_headless()
     
+    def _update_loop(self) -> None:
+        """Update loop for satellite position."""
+        while self._running and self._plotter is not None:
+            try:
+                if hasattr(self._plotter, 'renderer') and self._plotter.renderer:
+                    actor = self._plotter.actors.get("satellite")
+                    if actor is not None:
+                        actor.SetPosition(self._satellite_pos)
+                    
+                    info = f"Lat: {self._latitude:.2f}  Lon: {self._longitude:.2f}  Alt: {self._altitude:.1f} km | {self._obc_state}"
+                    self._plotter.add_text(info, position="lower_left", font_size=10, color="#AAAAAA", name="info")
+                    
+                    self._plotter.render()
+            except Exception as e:
+                self.logger.debug(f"Update error: {e}")
+            
+            time.sleep(1.0 / self.update_fps)
+    
     def _run_headless(self) -> None:
-        """Run in headless mode (no display)."""
+        """Run in headless mode."""
         self.logger.info("Running in headless mode")
         
         receive_thread = threading.Thread(
@@ -310,15 +256,8 @@ class OrbitalVisualizer3D:
         )
         receive_thread.start()
         
-        frame_time = 1.0 / self.update_fps
-        
         while self._running:
-            try:
-                self._update_visualization()
-            except Exception as e:
-                self.logger.debug(f"Update error: {e}")
-            
-            time.sleep(frame_time)
+            time.sleep(1.0 / self.update_fps)
     
     def stop(self) -> None:
         """Stop the visualizer."""
