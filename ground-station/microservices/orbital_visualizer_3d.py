@@ -140,6 +140,7 @@ class OrbitalVisualizer3D:
             
             self._sun_vector = self._calculate_sun_vector()
             
+            # Store trail as lat/lon (will be converted to ECEF when rendering)
             self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
             if len(self._orbit_trail) > self._max_trail:
                 self._orbit_trail.pop(0)
@@ -228,7 +229,7 @@ class OrbitalVisualizer3D:
         
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
-    def _create_textured_sphere(self, radius: float):
+    def _create_textured_sphere(self, radius: float, rotation_angle: float = 0.0):
         """Create Earth with simple colored texture."""
         
         n_lat = 36
@@ -244,6 +245,13 @@ class OrbitalVisualizer3D:
         x = radius * np.cos(lat_rad) * np.cos(lon_rad)
         y = radius * np.cos(lat_rad) * np.sin(lon_rad)
         z = radius * np.sin(lat_rad)
+        
+        # Apply rotation around z-axis
+        cos_rot = np.cos(rotation_angle)
+        sin_rot = np.sin(rotation_angle)
+        x_rot = x * cos_rot - y * sin_rot
+        y_rot = x * sin_rot + y * cos_rot
+        z_rot = z
         
         color_values = np.zeros((n_lat, n_lon))
         
@@ -288,7 +296,7 @@ class OrbitalVisualizer3D:
         ]
         
         trace = go.Surface(
-            x=x, y=y, z=z,
+            x=x_rot, y=y_rot, z=z_rot,
             surfacecolor=color_values,
             colorscale=colorscale,
             showscale=False,
@@ -296,7 +304,7 @@ class OrbitalVisualizer3D:
             opacity=1.0
         )
         
-        return trace, x.flatten(), y.flatten(), z.flatten()
+        return trace, x_rot.flatten(), y_rot.flatten(), z_rot.flatten()
     
     def _get_continent_type(self, lat: float, lon: float) -> tuple:
         """Get continent type for given coordinates."""
@@ -460,7 +468,13 @@ class OrbitalVisualizer3D:
         """Create the 3D figure."""
         fig = go.Figure()
         
-        earth_trace, _, _, _ = self._create_textured_sphere(self.EARTH_RADIUS)
+        # Earth's rotation: 360° per 24h (real), satellite orbits in ~90 min
+        # Ratio: 1 orbit (90min) = 22.5° Earth rotation
+        # Using accelerated time: ~60x faster than real
+        earth_rotation_period = 86400 / 60  # Accelerated to 60x real time
+        rotation_angle = 2 * np.pi * (self._sim_time % earth_rotation_period) / earth_rotation_period
+        
+        earth_trace, _, _, _ = self._create_textured_sphere(self.EARTH_RADIUS, rotation_angle)
         fig.add_trace(earth_trace)
         
         n_atm = 40
@@ -484,20 +498,55 @@ class OrbitalVisualizer3D:
         for g in self._create_grid_lines():
             fig.add_trace(g)
         
-        x_orbit, y_orbit, z_orbit = self._create_orbital_plane(inclination=51.6, raan=235.0)
+        # Predicted orbit path (green) - complete ellipse around Earth
+        n_orbit_pts = 72
+        orbit_alt = self._altitude
+        orbit_radius = self.EARTH_RADIUS + orbit_alt
+        
+        theta_orbit = np.linspace(0, 2 * np.pi, n_orbit_pts)
+        
+        lat_center = self._latitude
+        lon_center = self._longitude
+        
+        inc_rad = math.radians(51.6)
+        raan_rad = math.radians(-58.4)
+        
+        x_orbit = []
+        y_orbit = []
+        z_orbit = []
+        
+        for theta in theta_orbit:
+            x_peri = orbit_radius * math.cos(theta)
+            y_peri = orbit_radius * math.sin(theta)
+            z_peri = 0
+            
+            x_inc = x_peri
+            y_inc = y_peri * math.cos(inc_rad) - z_peri * math.sin(inc_rad)
+            z_inc = y_peri * math.sin(inc_rad) + z_peri * math.cos(inc_rad)
+            
+            x_ecef = x_inc * math.cos(raan_rad) - y_inc * math.sin(raan_rad)
+            y_ecef = x_inc * math.sin(raan_rad) + y_inc * math.cos(raan_rad)
+            z_ecef = z_inc
+            
+            x_orbit.append(x_ecef)
+            y_orbit.append(y_ecef)
+            z_orbit.append(z_ecef)
         
         fig.add_trace(go.Scatter3d(
             x=x_orbit, y=y_orbit, z=z_orbit,
             mode='lines',
-            line=dict(color='#00ff00', width=3),
-            name='Orbit Path',
+            line=dict(color='#00ff00', width=2, dash='dash'),
+            name='Predicted Orbit',
             hoverinfo='skip'
         ))
         
+        # Actual CubeSat trail (cyan)
         if len(self._orbit_trail) > 1:
-            trail_x = [self._lat_lon_to_ecef(p[0], p[1], p[2])[0] for p in self._orbit_trail]
-            trail_y = [self._lat_lon_to_ecef(p[0], p[1], p[2])[1] for p in self._orbit_trail]
-            trail_z = [self._lat_lon_to_ecef(p[0], p[1], p[2])[2] for p in self._orbit_trail]
+            # Convert lat/lon trail to ECEF coordinates
+            trail_coords = [self._lat_lon_to_ecef(p[0], p[1], p[2]) for p in self._orbit_trail]
+            trail_x = [c[0] for c in trail_coords]
+            trail_y = [c[1] for c in trail_coords]
+            trail_z = [c[2] for c in trail_coords]
             
             fig.add_trace(go.Scatter3d(
                 x=trail_x, y=trail_y, z=trail_z,
@@ -510,14 +559,49 @@ class OrbitalVisualizer3D:
         
         sat_x, sat_y, sat_z = self._lat_lon_to_ecef(self._latitude, self._longitude, self._altitude)
         
-        fig.add_trace(go.Scatter3d(
-            x=[sat_x], y=[sat_y], z=[sat_z],
-            mode='markers+text',
-            marker=dict(size=15, color='gold', symbol='diamond', line=dict(color='white', width=2)),
-            text=['CUBESAT'],
-            textposition='top center',
-            textfont=dict(color='white', size=12),
-            name='Satellite',
+        # Calculate CubeSat orientation based on roll/pitch/yaw
+        size = 50  # CubeSat size (scaled)
+        
+        roll = self._roll
+        pitch = self._pitch
+        yaw = self._yaw
+        
+        Rx = np.array([[1, 0, 0], [0, np.cos(roll), -np.sin(roll)], [0, np.sin(roll), np.cos(roll)]])
+        Ry = np.array([[np.cos(pitch), 0, np.sin(pitch)], [0, 1, 0], [-np.sin(pitch), 0, np.cos(pitch)]])
+        Rz = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
+        R = Rz @ Ry @ Rx
+        
+        cube_vertices = np.array([
+            [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+            [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]
+        ]) * size
+        
+        cube_rotated = (R @ cube_vertices.T).T
+        cube_final = cube_rotated + np.array([sat_x, sat_y, sat_z])
+        
+        i = np.array([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7])
+        j = np.array([1, 2, 3, 4, 2, 3, 5, 6, 3, 4, 5, 7, 4, 5, 6, 7, 5, 6, 7, 0, 6, 7, 0, 1, 7, 0, 1, 2, 0, 1, 2, 3])
+        k = np.array([2, 3, 0, 1, 3, 1, 6, 7, 4, 5, 6, 7, 5, 6, 7, 0, 6, 7, 0, 1, 7, 0, 1, 2, 0, 1, 2, 3, 1, 2, 3, 4])
+        
+        fig.add_trace(go.Mesh3d(
+            x=cube_final[:, 0], y=cube_final[:, 1], z=cube_final[:, 2],
+            i=i, j=j, k=k,
+            color='gold',
+            opacity=0.9,
+            name='CubeSat',
+            lighting=dict(
+                ambient=0.3,
+                diffuse=0.8,
+                specular=0.5,
+                fresnel=0.3,
+                vertexnormalsepsilon=1e-12,
+                facenormalsepsilon=1e-12
+            ),
+            lightposition=dict(
+                x=self._sun_vector[0] * 10000,
+                y=self._sun_vector[1] * 10000,
+                z=self._sun_vector[2] * 10000
+            ),
             hovertemplate=f'Lat: {self._latitude:.2f}°<br>Lon: {self._longitude:.2f}°<br>Alt: {self._altitude:.1f} km<br>Roll: {math.degrees(self._roll):.1f}°<br>Pitch: {math.degrees(self._pitch):.1f}°<br>Yaw: {math.degrees(self._yaw):.1f}°'
         ))
         
