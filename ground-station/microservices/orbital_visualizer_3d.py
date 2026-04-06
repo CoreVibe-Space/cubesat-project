@@ -22,6 +22,8 @@ try:
 except ImportError:
     DASH_AVAILABLE = False
 
+import os
+
 
 class OrbitalVisualizer3D:
     """3D orbital visualizer using Plotly/Dash."""
@@ -29,7 +31,7 @@ class OrbitalVisualizer3D:
     EARTH_RADIUS = 6371.0
     ORBIT_ALTITUDE = 400.0
     
-    EARTH_TEXTURE_URL = "https://raw.githubusercontent.com/anVlad10/plotly_3d_textured_sphere/main/earth_texture.jpg"
+    EARTH_TEXTURE_URL = "file:///Users/ljm/Documents/Dev/cubesat-project/ground-station/microservices/static/Earth.jpg"
     
     def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555):
         self.logger = logging.getLogger("orbital_visualizer_3d")
@@ -58,6 +60,16 @@ class OrbitalVisualizer3D:
         
         self._camera_preset = None
         self._earth_cache = None
+        
+        # Load Earth texture image
+        self.earth_image_path = os.path.join(os.path.dirname(__file__), 'static/Earth.jpg')
+        try:
+            from PIL import Image
+            img = Image.open(self.earth_image_path).convert('L')  # Convert to grayscale
+            self.earth_image = np.array(img) / 255.0
+        except Exception as e:
+            self.logger.warning(f"Could not load Earth image: {e}")
+            self.earth_image = None
         
         self.logger.info("Initializing 3D Orbital Visualizer")
     
@@ -217,69 +229,74 @@ class OrbitalVisualizer3D:
         return (sun_x_ecef, sun_y_ecef, sun_z_ecef)
     
     def _create_textured_sphere(self, radius: float):
-        """Create Earth with realistic coloring using multiple Scatter3d traces."""
-        traces = []
+        """Create Earth with simple colored texture."""
         
-        lat_step = 2
-        lon_step = 2
+        n_lat = 36
+        n_lon = 72
         
-        lats = np.arange(-90, 91, lat_step)
-        lons = np.arange(-180, 181, lon_step)
+        lat_vals = np.linspace(-90, 90, n_lat)
+        lon_vals = np.linspace(-180, 180, n_lon)
+        lat_mesh, lon_mesh = np.meshgrid(lat_vals, lon_vals, indexing='ij')
         
-        for lat in lats:
-            for lon in lons:
-                x = radius * math.cos(math.radians(lat)) * math.cos(math.radians(lon))
-                y = radius * math.cos(math.radians(lat)) * math.sin(math.radians(lon))
-                z = radius * math.sin(math.radians(lat))
-                
-                is_land, continent = self._get_continent_type(lat, lon)
-                
-                if is_land:
-                    if continent == 'americas':
-                        color = '#5d8a3e'
-                    elif continent == 'europe_africa':
-                        color = '#4a7c3f'
-                    elif continent == 'asia':
-                        color = '#3d6b35'
-                    elif continent == 'australia':
-                        color = '#6b9a56'
-                    elif continent == 'greenland':
-                        color = '#d4e6f1'
-                    elif continent == 'antarctica':
-                        color = '#f5f5f5'
+        lat_rad = np.radians(lat_mesh)
+        lon_rad = np.radians(lon_mesh)
+        
+        x = radius * np.cos(lat_rad) * np.cos(lon_rad)
+        y = radius * np.cos(lat_rad) * np.sin(lon_rad)
+        z = radius * np.sin(lat_rad)
+        
+        color_values = np.zeros((n_lat, n_lon))
+        
+        if self.earth_image is not None:
+            img_h, img_w = self.earth_image.shape
+            for i in range(n_lat):
+                for j in range(n_lon):
+                    lat = lat_vals[i]
+                    lon = lon_vals[j]
+                    img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
+                    img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
+                    color_values[i, j] = self.earth_image[img_row, img_col]
+        else:
+            for i in range(n_lat):
+                for j in range(n_lon):
+                    lat = lat_vals[i]
+                    lon = lon_vals[j]
+                    
+                    if lat < -60:
+                        color_values[i, j] = 0.95
+                    elif lat > 60:
+                        color_values[i, j] = 0.95
+                    elif -30 < lat < 30:
+                        if -130 < lon < -60 or -10 < lon < 40 or 35 < lon < 100:
+                            color_values[i, j] = 0.35
+                        else:
+                            color_values[i, j] = 0.15
                     else:
-                        color = '#5c8a4a'
-                else:
-                    depth = abs(lat)
-                    if depth < 20:
-                        color = '#2874a6'
-                    elif depth < 40:
-                        color = '#1a5276'
-                    else:
-                        color = '#0a2a4a'
-                
-                traces.append((x, y, z, color))
+                        if -180 < lon < 180:
+                            color_values[i, j] = 0.5
+                        else:
+                            color_values[i, j] = 0.2
         
-        all_x = [t[0] for t in traces]
-        all_y = [t[1] for t in traces]
-        all_z = [t[2] for t in traces]
-        all_colors = [t[3] for t in traces]
+        colorscale = [
+            [0.0, '#1a3a5c'],
+            [0.2, '#256199'],
+            [0.35, '#3d7a3d'],
+            [0.5, '#528b4a'],
+            [0.65, '#6ba35a'],
+            [0.8, '#e8e8e8'],
+            [1.0, '#ffffff']
+        ]
         
-        trace = go.Scatter3d(
-            x=all_x,
-            y=all_y,
-            z=all_z,
-            mode='markers',
-            marker=dict(
-                size=3,
-                color=all_colors,
-                opacity=1
-            ),
+        trace = go.Surface(
+            x=x, y=y, z=z,
+            surfacecolor=color_values,
+            colorscale=colorscale,
+            showscale=False,
             name='Earth',
-            hoverinfo='skip'
+            opacity=1.0
         )
         
-        return trace, all_x, all_y, all_z
+        return trace, x.flatten(), y.flatten(), z.flatten()
     
     def _get_continent_type(self, lat: float, lon: float) -> tuple:
         """Get continent type for given coordinates."""
