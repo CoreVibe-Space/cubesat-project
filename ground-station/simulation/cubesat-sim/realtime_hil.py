@@ -1,0 +1,532 @@
+#!/usr/bin/env python3
+"""
+Realtime HIL Simulator - integrates real satellite data with the simulator.
+
+Usage:
+    # With real satellite (Ground Station format)
+    python realtime_hil.py --gs --port /dev/cu.usbserial-11140 --duration 30
+
+    # With simulated data (for testing)
+    python realtime_hil.py --mock --duration 30
+
+    # Publish to broker for visualizer
+    python realtime_hil.py --gs --port /dev/cu.usbserial-11140 --publish
+"""
+
+import argparse
+import time
+import json
+import sys
+import numpy as np
+from datetime import datetime
+from typing import Optional
+from enum import Enum
+import re
+import serial
+import socket
+
+
+class FusionMode(Enum):
+    """Fusion mode for combining real data with simulation."""
+    INITIALIZATION = "init"  # Use real data as initial condition only
+    SYNC = "sync"            # Periodic state correction
+    COMPARE = "compare"      # No correction - for validation
+
+
+class RealtimeData:
+    """Container for real satellite telemetry data."""
+    
+    def __init__(self):
+        self.timestamp_ms: int = 0
+        self.attitude_rad: np.ndarray = np.zeros(3)
+        self.rates_rad_s: np.ndarray = np.zeros(3)
+        self.temp_C: float = 25.0
+        self.flags: int = 0
+        self.imu_valid: bool = False
+        self.temp_valid: bool = False
+        self.received: bool = False
+        self.gps_valid: bool = False
+        self.gps_lat: Optional[float] = None
+        self.gps_lon: Optional[float] = None
+
+
+class BrokerPublisher:
+    """Publishes telemetry to the message broker."""
+    
+    def __init__(self, host: str = "127.0.0.1", port: int = 5555):
+        self.host = host
+        self.port = port
+        self._socket: Optional[socket.socket] = None
+        self._connected = False
+        self._orbital_buffer = b""
+        self._sim_latitude = -34.6
+        self._sim_longitude = -58.4
+        self._sim_altitude = 400.0
+    
+    def connect(self) -> bool:
+        try:
+            self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._socket.connect((self.host, self.port))
+            self._socket.settimeout(1.0)
+            
+            register_msg = {"type": "REGISTER", "component_type": "realtime_hil"}
+            self._send(register_msg)
+            
+            subscribe_msg = {"type": "SUBSCRIBE", "topic": "telemetry"}
+            self._send(subscribe_msg)
+            
+            orbital_msg = {"type": "SUBSCRIBE", "topic": "orbital_state"}
+            self._send(orbital_msg)
+            
+            self._connected = True
+            print(f"[Broker] Connected to {self.host}:{self.port}")
+            return True
+        except Exception as e:
+            print(f"[Broker] Connection failed: {e}")
+            return False
+    
+    def _send(self, msg: dict) -> None:
+        if self._socket:
+            try:
+                data = json.dumps(msg).encode() + b"\n"
+                self._socket.sendall(data)
+            except Exception:
+                pass
+    
+    def publish(self, real_data: RealtimeData, sim_euler_deg: np.ndarray, 
+                t: float, obc_state: str = "NOMINAL", 
+                gps_lat: Optional[float] = None, gps_lon: Optional[float] = None,
+                use_gps: bool = True) -> None:
+        """Publish telemetry to broker."""
+        if not self._connected:
+            return
+        
+        roll_deg = np.degrees(real_data.attitude_rad[0]) if real_data.received else 0.0
+        pitch_deg = np.degrees(real_data.attitude_rad[1]) if real_data.received else 0.0
+        yaw_deg = np.degrees(real_data.attitude_rad[2]) if real_data.received else 0.0
+        
+        msg = {
+            "type": "PUBLISH",
+            "topic": "telemetry",
+            "data": {
+                "obc_state": obc_state,
+                "uptime": t,
+                "cpu_usage": 10.0,
+                "memory_usage": 50.0,
+                "roll": roll_deg,
+                "pitch": pitch_deg,
+                "yaw": yaw_deg,
+                "temperature": real_data.temp_C if real_data.received else 25.0,
+                "battery_voltage": 3.7,
+                "sensors": {
+                    "imu_valid": real_data.imu_valid,
+                    "mag_valid": real_data.imu_valid,
+                    "temp_valid": real_data.temp_valid
+                },
+                "error_count": 0,
+                "command_count": 0,
+                "packet_id": int(t * 10) % 1000
+            }
+        }
+        
+        self._send(msg)
+        
+        if use_gps and gps_lat is not None and gps_lon is not None:
+            orbital_msg = {
+                "type": "PUBLISH",
+                "topic": "orbital_state",
+                "data": {
+                    "latitude": gps_lat,
+                    "longitude": gps_lon,
+                    "altitude": 400.0,
+                    "velocity": 7.6,
+                    "simulation_time": t,
+                    "roll": roll_deg,
+                    "pitch": pitch_deg,
+                    "yaw": yaw_deg,
+                    "source": "gps"
+                }
+            }
+            self._send(orbital_msg)
+    
+    def get_orbital_state(self) -> Optional[dict]:
+        """Get latest orbital state from broker."""
+        if not self._connected:
+            return None
+        
+        try:
+            self._socket.setblocking(False)
+            while True:
+                try:
+                    data = self._socket.recv(4096)
+                    if not data:
+                        break
+                    self._orbital_buffer += data
+                    
+                    while b"\n" in self._orbital_buffer:
+                        line, self._orbital_buffer = self._orbital_buffer.split(b"\n", 1)
+                        try:
+                            msg = json.loads(line.decode())
+                            if msg.get("topic") == "orbital_state":
+                                return msg.get("data", msg)
+                        except:
+                            pass
+                except BlockingIOError:
+                    break
+        except Exception:
+            pass
+        
+        return None
+    
+    def close(self) -> None:
+        if self._socket:
+            self._socket.close()
+            self._connected = False
+
+
+class SatelliteLinkBase:
+    """Base class for satellite communication handlers."""
+    
+    def connect(self) -> bool:
+        raise NotImplementedError
+    
+    def start(self):
+        pass
+    
+    def stop(self):
+        pass
+    
+    def get_latest(self) -> Optional[RealtimeData]:
+        raise NotImplementedError
+    
+    @property
+    def is_connected(self) -> bool:
+        return False
+
+
+class GroundStationLink(SatelliteLinkBase):
+    """
+    Communication handler for Ground Station text format.
+    Format: Mode=0 Roll=-1.40 Pitch=0.60 Yaw=-1.30 IMU=OK Temp=OK Energy=0 GPS=NO FIX
+    """
+    
+    def __init__(self, port: str, baudrate: int = 9600):
+        self.port = port
+        self.baudrate = baudrate
+        self._ser: Optional[serial.Serial] = None
+        self._latest_data = RealtimeData()
+        self._buffer = b""
+
+    def connect(self) -> bool:
+        try:
+            self._ser = serial.Serial(
+                port=self.port,
+                baudrate=self.baudrate,
+                bytesize=serial.EIGHTBITS,
+                parity=serial.PARITY_NONE,
+                stopbits=serial.STOPBITS_ONE,
+                timeout=0.1
+            )
+            return True
+        except serial.SerialException as e:
+            print(f"[GS] Connection error: {e}", file=sys.stderr)
+            return False
+
+    def start(self):
+        pass
+
+    def stop(self):
+        if self._ser and self._ser.is_open:
+            self._ser.close()
+
+    def _parse_line(self, line: str) -> Optional[RealtimeData]:
+        """Parse Ground Station format line."""
+        try:
+            roll_match = re.search(r'Roll=([-\d.]+)', line)
+            pitch_match = re.search(r'Pitch=([-\d.]+)', line)
+            yaw_match = re.search(r'Yaw=([-\d.]+)', line)
+            
+            if roll_match and pitch_match and yaw_match:
+                data = RealtimeData()
+                data.attitude_rad = np.radians([
+                    float(roll_match.group(1)),
+                    float(pitch_match.group(1)),
+                    float(yaw_match.group(1))
+                ])
+                data.rates_rad_s = np.array([0.0, 0.0, 0.0])
+                data.timestamp_ms = int(time.time() * 1000)
+                
+                data.imu_valid = "IMU=OK" in line
+                data.temp_valid = "Temp=OK" in line
+                data.flags = 0x01 if data.imu_valid else 0x00
+                
+                gps_lat_match = re.search(r'gps_lat=([-\d.]+)', line)
+                gps_lon_match = re.search(r'gps_lon=([-\d.]+)', line)
+                gps_fix = "GPS=FIX" in line or "GPS=FIXED" in line
+                
+                if gps_lat_match and gps_lon_match and gps_fix:
+                    data.gps_valid = True
+                    data.gps_lat = float(gps_lat_match.group(1))
+                    data.gps_lon = float(gps_lon_match.group(1))
+                
+                data.received = True
+                return data
+        except Exception:
+            pass
+        return None
+
+    def get_latest(self) -> Optional[RealtimeData]:
+        """Read and parse available data from serial port."""
+        if not self._ser or not self._ser.is_open:
+            return None
+        
+        try:
+            while self._ser.in_waiting:
+                data = self._ser.read(self._ser.in_waiting)
+                self._buffer += data
+            
+            while b"\n" in self._buffer:
+                line, self._buffer = self._buffer.split(b"\n", 1)
+                line = line.strip().decode('utf-8', errors='ignore')
+                
+                if line.startswith("Mode="):
+                    parsed = self._parse_line(line)
+                    if parsed:
+                        self._latest_data = parsed
+                        
+        except Exception:
+            pass
+        
+        return self._latest_data if self._latest_data.received else None
+
+    @property
+    def is_connected(self) -> bool:
+        return self._ser is not None and self._ser.is_open
+
+
+class MockSatelliteLink(SatelliteLinkBase):
+    """Mock satellite link for testing - generates simulated telemetry."""
+    
+    def __init__(self, initial_roll: float = 0.0, initial_pitch: float = 0.0, 
+                 initial_yaw: float = 0.0):
+        self._t = 0.0
+        self._initial = np.radians([initial_roll, initial_pitch, initial_yaw])
+        self._connected = True
+
+    def connect(self) -> bool:
+        return True
+    
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
+
+    def get_latest(self) -> Optional[RealtimeData]:
+        self._t += 0.5
+        
+        data = RealtimeData()
+        data.attitude_rad = self._initial + np.array([
+            0.1 * np.sin(self._t * 0.5),
+            0.05 * np.cos(self._t * 0.3),
+            0.2 * self._t
+        ])
+        data.rates_rad_s = np.array([0.01, 0.02, 0.005])
+        data.imu_valid = True
+        data.received = True
+        return data
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Realtime HIL Simulator - integrates real satellite data with simulator"
+    )
+    parser.add_argument("--port", type=str, default="/dev/cu.usbserial-11140",
+                        help="Serial port for satellite connection")
+    parser.add_argument("--gs", "--ground-station", action="store_true",
+                        help="Use Ground Station format (9600 baud)")
+    parser.add_argument("--mock", action="store_true",
+                        help="Use simulated/mock satellite data")
+    parser.add_argument("--publish", action="store_true",
+                        help="Publish telemetry to broker for visualizer")
+    parser.add_argument("--broker-host", type=str, default="127.0.0.1",
+                        help="Broker host (default: 127.0.0.1)")
+    parser.add_argument("--broker-port", type=int, default=5555,
+                        help="Broker port (default: 5555)")
+    parser.add_argument("--fusion", type=str, 
+                        choices=["init", "sync", "compare"], 
+                        default="init",
+                        help="Fusion mode: init=single init, sync=periodic correction, compare=no correction")
+    parser.add_argument("--sync-interval", type=float, default=1.0,
+                        help="Sync interval for sync mode (seconds)")
+    parser.add_argument("--duration", type=float, default=None,
+                        help="Duration in seconds (default: run forever)")
+    parser.add_argument("--log", type=str, default=None,
+                        help="Output log file (default: auto-generated)")
+    parser.add_argument("--no-log", action="store_true",
+                        help="Disable logging")
+    parser.add_argument("--list-ports", action="store_true",
+                        help="List available serial ports")
+    args = parser.parse_args()
+
+    if args.list_ports:
+        import serial.tools.list_ports
+        ports = serial.tools.list_ports.comports()
+        if ports:
+            for p in ports:
+                print(f"  {p.device}: {p.description}")
+        else:
+            print("No serial ports found.")
+        return
+
+    fusion_mode = FusionMode(args.fusion)
+    
+    # Create satellite link
+    if args.mock:
+        print("[RT-HIL] Using mock satellite data")
+        sat_link = MockSatelliteLink()
+    elif args.gs:
+        print("[RT-HIL] Using Ground Station format")
+        sat_link = GroundStationLink(port=args.port, baudrate=9600)
+        if not sat_link.connect():
+            print(f"ERROR: Could not connect to {args.port}")
+            return
+    else:
+        print("ERROR: Must specify either --gs or --mock")
+        return
+    
+    sat_link.start()
+    
+    # Setup broker publisher
+    publisher = None
+    if args.publish:
+        publisher = BrokerPublisher(host=args.broker_host, port=args.broker_port)
+        if publisher.connect():
+            print(f"[RT-HIL] Publishing to broker at {args.broker_host}:{args.broker_port}")
+        else:
+            print(f"[RT-HIL] Warning: Could not connect to broker, continuing without publishing")
+            publisher = None
+    
+    # Setup logging
+    log_file = args.log or f"realtime_hil_{fusion_mode.value}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jsonl"
+    log_f = open(log_file, "w") if not args.no_log else None
+    
+    if log_f:
+        print(f"[RT-HIL] Logging to: {log_file}")
+    
+    print(f"[RT-HIL] Waiting for initial data from satellite...")
+    time.sleep(3)  # Wait for satellite to send telemetry
+    
+    # Display header
+    print(f"{'t[s]':>7}  {'Real Roll°':>10}  {'Real Pitch°':>10}  {'Real Yaw°':>10}  "
+          f"{'Sim Roll°':>10}  {'Sim Pitch°':>10}  {'Sim Yaw°':>10}  {'Mode':>10}")
+    print("-" * 90)
+    
+    # Simulation state
+    sim_euler_deg = np.array([0.0, 0.0, 0.0])
+    sim_rates_deg_s = np.array([0.0, 0.0, 0.0])
+    initialized = False
+    last_sync = 0.0
+    
+    # Simulated orbital position (Buenos Aires, Argentina default)
+    sim_lat = -34.6
+    sim_lon = -58.4
+    sim_alt = 400.0
+    
+    t = 0.0
+    last_print = 0.0
+    last_orbital_publish = 0.0
+    
+    try:
+        while True:
+            real_data = sat_link.get_latest()
+            
+            # Process real data based on fusion mode
+            if real_data and real_data.received and real_data.imu_valid:
+                real_euler_deg = real_data.attitude_rad * 180 / np.pi
+                real_rates_deg_s = real_data.rates_rad_s * 180 / np.pi
+                
+                if not initialized and fusion_mode == FusionMode.INITIALIZATION:
+                    sim_euler_deg = real_euler_deg.copy()
+                    sim_rates_deg_s = real_rates_deg_s.copy()
+                    initialized = True
+                    print(f"[RT-HIL] Initialized: roll={sim_euler_deg[0]:.2f}°, "
+                          f"pitch={sim_euler_deg[1]:.2f}°, yaw={sim_euler_deg[2]:.2f}°")
+                
+                elif fusion_mode == FusionMode.SYNC and initialized:
+                    if t - last_sync >= args.sync_interval_s:
+                        alpha = 0.5
+                        sim_euler_deg = alpha * real_euler_deg + (1 - alpha) * sim_euler_deg
+                        sim_rates_deg_s = alpha * real_rates_deg_s + (1 - alpha) * sim_rates_deg_s
+                        last_sync = t
+                
+                has_real = True
+            else:
+                has_real = False
+            
+            # Publish to broker
+            if publisher and has_real:
+                use_gps = real_data.gps_valid
+                gps_lat = real_data.gps_lat if use_gps else None
+                gps_lon = real_data.gps_lon if use_gps else None
+                
+                if not use_gps or real_data.gps_lat is None:
+                    sim_lat += 0.01
+                    if sim_lat > 90:
+                        sim_lat = -90
+                        sim_lon += 0.02
+                    if sim_lon > 180:
+                        sim_lon = -180
+                    gps_lat = sim_lat
+                    gps_lon = sim_lon
+                
+                publisher.publish(real_data, sim_euler_deg, t, "NOMINAL", 
+                                  gps_lat=gps_lat, gps_lon=gps_lon, use_gps=True)
+            
+            # Display output
+            if t - last_print >= 1.0:
+                if has_real:
+                    real_str = f"{real_euler_deg[0]:>10.2f} {real_euler_deg[1]:>10.2f} {real_euler_deg[2]:>10.2f}"
+                else:
+                    real_str = "    --     " * 3
+                
+                print(f"{t:>7.1f}  {real_str}  "
+                      f"{sim_euler_deg[0]:>10.2f} {sim_euler_deg[1]:>10.2f} {sim_euler_deg[2]:>10.2f}  "
+                      f"{fusion_mode.value:>10}")
+                last_print = t
+            
+            # Write log
+            if log_f:
+                record = {
+                    "t": round(t, 3),
+                    "sim_euler_deg": sim_euler_deg.tolist(),
+                    "sim_rates_deg_s": sim_rates_deg_s.tolist(),
+                }
+                if has_real:
+                    record["real_euler_deg"] = real_euler_deg.tolist()
+                    record["real_rates_deg_s"] = real_rates_deg_s.tolist()
+                log_f.write(json.dumps(record) + "\n")
+            
+            # Simple simulation propagation (decay)
+            sim_euler_deg *= 0.995
+            sim_rates_deg_s *= 0.995
+            
+            time.sleep(0.05)
+            t += 0.05
+            
+            if args.duration and t >= args.duration:
+                break
+                
+    except KeyboardInterrupt:
+        print("\n[RT-HIL] Interrupted by user")
+    
+    finally:
+        sat_link.stop()
+        if publisher:
+            publisher.close()
+        if log_f:
+            log_f.close()
+            print(f"[RT-HIL] Log saved to: {log_file}")
+        print("[RT-HIL] Done")
+
+
+if __name__ == "__main__":
+    main()

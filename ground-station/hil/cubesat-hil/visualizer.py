@@ -23,6 +23,8 @@ try:
 except ImportError:
     VISUALIZER_AVAILABLE = False
 
+import os
+
 
 @dataclass
 class OrbitalElements:
@@ -128,6 +130,14 @@ class CubeSatVisualizer:
         self._kepler_period = 0.0
         self._orbit_start_alt = None
         
+        # Load Earth texture image
+        self.earth_image_path = os.path.join(os.path.dirname(__file__), '../../../microservices/static/Earth.jpg')
+        try:
+            self.earth_image = plt.imread(self.earth_image_path)
+        except Exception as e:
+            print(f"Could not load Earth image: {e}")
+            self.earth_image = None
+        
         plt.ion()
         self._init_plot()
         self._setup_key_events()
@@ -155,23 +165,33 @@ class CubeSatVisualizer:
         land_brown = np.array([139.0, 90.0, 43.0]) / 255.0
         ice_white = np.array([240.0, 240.0, 245.0]) / 255.0
         
-        land_color_mix = land_mask * 0.7
-        land_color = (np.outer(1 - land_color_mix.flatten(), land_green) + 
-                      np.outer(land_color_mix.flatten(), land_brown)).reshape((*land_color_mix.shape, 3))
-        
-        lat_grid = np.pi / 2 - v_grid.T
-        polar = np.abs(lat_grid) / (np.pi / 2)
-        ice_factor = np.maximum(0, polar - 0.7) / 0.3
-        land_color = land_color * (1 - ice_factor[:, :, np.newaxis]) + ice_white * ice_factor[:, :, np.newaxis]
-        
         earth_color = np.zeros((*x.shape, 3))
         
-        for i in range(x.shape[0]):
-            for j in range(x.shape[1]):
-                if land_mask[i, j] > 0.5:
-                    earth_color[i, j] = land_color[i, j]
-                else:
-                    earth_color[i, j] = base_ocean
+        if self.earth_image is not None:
+            img_h, img_w = self.earth_image.shape[:2]
+            for i in range(x.shape[0]):
+                for j in range(x.shape[1]):
+                    lat_deg = 90 - np.degrees(v[j])
+                    lon_deg = np.degrees(u[i])
+                    img_row = int(np.clip((90 - lat_deg) / 180 * img_h, 0, img_h - 1))
+                    img_col = int(np.clip((lon_deg % 360) / 360 * img_w, 0, img_w - 1))
+                    earth_color[i, j] = self.earth_image[img_row, img_col][:3]
+        else:
+            land_color_mix = land_mask * 0.7
+            land_color = (np.outer(1 - land_color_mix.flatten(), land_green) + 
+                          np.outer(land_color_mix.flatten(), land_brown)).reshape((*land_color_mix.shape, 3))
+            
+            lat_grid = np.pi / 2 - v_grid.T
+            polar = np.abs(lat_grid) / (np.pi / 2)
+            ice_factor = np.maximum(0, polar - 0.7) / 0.3
+            land_color = land_color * (1 - ice_factor[:, :, np.newaxis]) + ice_white * ice_factor[:, :, np.newaxis]
+            
+            for i in range(x.shape[0]):
+                for j in range(x.shape[1]):
+                    if land_mask[i, j] > 0.5:
+                        earth_color[i, j] = land_color[i, j]
+                    else:
+                        earth_color[i, j] = base_ocean
         
         light_dir = np.array([0.5, 0.3, 1.0])
         light_dir = light_dir / np.linalg.norm(light_dir)
