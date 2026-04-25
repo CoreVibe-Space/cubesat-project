@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CubeSat Telemetry Dashboard</title>
+    
+    <!-- JetBrains Mono Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- Dashboard Styles -->
+    <link rel="stylesheet" href="/static/css/dashboard.css">
+</head>
+<body>
+    <div class="dashboard">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-left">
+                <div class="logo">
+                    <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+                        <circle cx="16" cy="16" r="14" stroke="currentColor" stroke-width="2"/>
+                        <circle cx="16" cy="16" r="6" fill="currentColor"/>
+                        <path d="M16 2 L16 8 M16 24 L16 30 M2 16 L8 16 M24 16 L30 16" 
+                              stroke="currentColor" stroke-width="2"/>
+                    </svg>
+                </div>
+                <div class="title-group">
+                    <h1>CubeSat OBC</h1>
+                    <span class="subtitle">Telemetry Dashboard</span>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="connection-status" id="connectionStatus">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Connecting...</span>
+                </div>
+                <div class="timestamp" id="lastUpdate">--:--:--</div>
+            </div>
+        </header>
+
+        <!-- Main Grid -->
+        <main class="panels-grid">
+            <!-- Panel 1: Flight Mode -->
+            <section class="panel flight-mode-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Flight Mode</span>
+                    <span class="panel-indicator" id="modeIndicator">IDLE</span>
+                </div>
+                <div class="panel-body">
+                    <div class="mode-display">
+                        <div class="mode-value" id="flightMode">BOOT</div>
+                        <div class="mode-subtitle" id="modeSubtitle">Initializing...</div>
+                    </div>
+                    <div class="mode-timeline">
+                        <div class="mode-step" id="modeBoot">
+                            <span class="step-dot active"></span>
+                            <span class="step-label">BOOT</span>
+                        </div>
+                        <div class="mode-step" id="modeStandby">
+                            <span class="step-dot"></span>
+                            <span class="step-label">STBY</span>
+                        </div>
+                        <div class="mode-step" id="modeActive">
+                            <span class="step-dot"></span>
+                            <span class="step-label">ACTIVE</span>
+                        </div>
+                        <div class="mode-step" id="modeEmergency">
+                            <span class="step-dot"></span>
+                            <span class="step-label">EMRG</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 2: Attitude 3D -->
+            <section class="panel attitude-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Attitude</span>
+                    <span class="panel-value" id="attitudeValue">0°/0°/0°</span>
+                </div>
+                <div class="panel-body">
+                    <div class="attitude-container">
+                        <canvas id="attitudeCanvas" width="200" height="200"></canvas>
+                        <div class="attitude-labels">
+                            <span class="label-x">X</span>
+                            <span class="label-y">Y</span>
+                            <span class="label-z">Z</span>
+                        </div>
+                    </div>
+                    <div class="attitude-readings">
+                        <div class="reading">
+                            <span class="reading-label">Pitch</span>
+                            <span class="reading-value" id="pitchValue">0.0°</span>
+                        </div>
+                        <div class="reading">
+                            <span class="reading-label">Roll</span>
+                            <span class="reading-value" id="rollValue">0.0°</span>
+                        </div>
+                        <div class="reading">
+                            <span class="reading-label">Yaw</span>
+                            <span class="reading-value" id="yawValue">0.0°</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 3: Temperature -->
+            <section class="panel temp-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Temperature</span>
+                    <span class="panel-value" id="tempAvg">--°C</span>
+                </div>
+                <div class="panel-body">
+                    <div class="gauges-container">
+                        <div class="gauge" id="tempGauge">
+                            <svg viewBox="0 0 120 80" class="gauge-svg">
+                                <path class="gauge-bg" d="M10 70 A50 50 0 0 1 110 70"/>
+                                <path class="gauge-fill" id="tempGaugeFill" d="M10 70 A50 50 0 0 1 10 70"/>
+                                <text class="gauge-value" x="60" y="55" text-anchor="middle" id="tempGaugeValue">--°</text>
+                                <text class="gauge-label" x="60" y="70" text-anchor="middle">OBC</text>
+                            </svg>
+                        </div>
+                        <div class="gauge" id="humidityGauge">
+                            <svg viewBox="0 0 120 80" class="gauge-svg">
+                                <path class="gauge-bg" d="M10 70 A50 50 0 0 1 110 70"/>
+                                <path class="gauge-fill" id="humidityGaugeFill" d="M10 70 A50 50 0 0 1 10 70"/>
+                                <text class="gauge-value" x="60" y="55" text-anchor="middle" id="humidityGaugeValue">--%</text>
+                                <text class="gauge-label" x="60" y="70" text-anchor="middle">HUM</text>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="temp-readings">
+                        <div class="reading">
+                            <span class="reading-label">OBC Temp</span>
+                            <span class="reading-value" id="obcTemp">--°C</span>
+                        </div>
+                        <div class="reading">
+                            <span class="reading-label">Humidity</span>
+                            <span class="reading-value" id="humidity">--%</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 4: Power -->
+            <section class="panel power-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Power</span>
+                    <span class="panel-value" id="batteryPercent">--%</span>
+                </div>
+                <div class="panel-body">
+                    <div class="power-display">
+                        <div class="battery-container">
+                            <div class="battery-outline">
+                                <div class="battery-fill" id="batteryFill" style="width: 0%"></div>
+                                <span class="battery-text" id="batteryText">--%</span>
+                            </div>
+                            <div class="battery-cap"></div>
+                        </div>
+                        <div class="power-values">
+                            <div class="power-row">
+                                <span class="power-label">VBUS</span>
+                                <span class="power-value" id="vbusVoltage">-- V</span>
+                            </div>
+                            <div class="power-row">
+                                <span class="power-label">VBAT</span>
+                                <span class="power-value" id="vbatVoltage">-- V</span>
+                            </div>
+                            <div class="power-row">
+                                <span class="power-label">I BUS</span>
+                                <span class="power-value" id="ibusCurrent">-- mA</span>
+                            </div>
+                            <div class="power-row">
+                                <span class="power-label">I SOL</span>
+                                <span class="power-value" id="isolCurrent">-- mA</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 5: GPS -->
+            <section class="panel gps-panel">
+                <div class="panel-header">
+                    <span class="panel-title">GPS Position</span>
+                    <span class="panel-value" id="gpsFix">NO FIX</span>
+                </div>
+                <div class="panel-body">
+                    <div class="gps-display">
+                        <div class="coords-container">
+                            <div class="coord-row">
+                                <span class="coord-label">LAT</span>
+                                <span class="coord-value" id="latitude">--.------</span>
+                            </div>
+                            <div class="coord-row">
+                                <span class="coord-label">LON</span>
+                                <span class="coord-value" id="longitude">--.------</span>
+                            </div>
+                            <div class="coord-row">
+                                <span class="coord-label">ALT</span>
+                                <span class="coord-value" id="altitude">------ m</span>
+                            </div>
+                        </div>
+                        <div class="sat-info">
+                            <div class="sat-row">
+                                <span class="sat-label">SAT</span>
+                                <span class="sat-value" id="satCount">0</span>
+                            </div>
+                            <div class="sat-row">
+                                <span class="sat-label">HDOP</span>
+                                <span class="sat-value" id="hdop">--</span>
+                            </div>
+                            <div class="sat-row">
+                                <span class="sat-label">FIX</span>
+                                <span class="sat-value" id="gpsFixType">---</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 6: Sun Sensors -->
+            <section class="panel sun-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Sun Sensors</span>
+                    <span class="panel-value" id="sunIntensity">--%</span>
+                </div>
+                <div class="panel-body">
+                    <div class="sun-display">
+                        <div class="sun-indicator">
+                            <svg viewBox="0 0 100 100" class="sun-svg">
+                                <circle cx="50" cy="50" r="20" class="sun-core"/>
+                                <g class="sun-rays" id="sunRays">
+                                    <line x1="50" y1="5" x2="50" y2="20"/>
+                                    <line x1="50" y1="80" x2="50" y2="95"/>
+                                    <line x1="5" y1="50" x2="20" y2="50"/>
+                                    <line x1="80" y1="50" x2="95" y2="50"/>
+                                    <line x1="18" y1="18" x2="29" y2="29"/>
+                                    <line x1="71" y1="71" x2="82" y2="82"/>
+                                    <line x1="82" y1="18" x2="71" y2="29"/>
+                                    <line x1="29" y1="71" x2="18" y2="82"/>
+                                </g>
+                            </svg>
+                            <span class="sun-angle" id="sunAngle">--°</span>
+                        </div>
+                        <div class="sensor-readings">
+                            <div class="sensor-row">
+                                <span class="sensor-label">+X</span>
+                                <span class="sensor-bar">
+                                    <span class="sensor-fill" id="sunX" style="width: 0%"></span>
+                                </span>
+                                <span class="sensor-value" id="sunXValue">0</span>
+                            </div>
+                            <div class="sensor-row">
+                                <span class="sensor-label">-X</span>
+                                <span class="sensor-bar">
+                                    <span class="sensor-fill" id="sunXNeg" style="width: 0%"></span>
+                                </span>
+                                <span class="sensor-value" id="sunXNegValue">0</span>
+                            </div>
+                            <div class="sensor-row">
+                                <span class="sensor-label">+Y</span>
+                                <span class="sensor-bar">
+                                    <span class="sensor-fill" id="sunY" style="width: 0%"></span>
+                                </span>
+                                <span class="sensor-value" id="sunYValue">0</span>
+                            </div>
+                            <div class="sensor-row">
+                                <span class="sensor-label">-Y</span>
+                                <span class="sensor-bar">
+                                    <span class="sensor-fill" id="sunYNeg" style="width: 0%"></span>
+                                </span>
+                                <span class="sensor-value" id="sunYNegValue">0</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 7: Flags -->
+            <section class="panel flags-panel">
+                <div class="panel-header">
+                    <span class="panel-title">System Flags</span>
+                    <span class="panel-value" id="flagsSummary">0/0/0</span>
+                </div>
+                <div class="panel-body">
+                    <div class="flags-grid" id="flagsGrid">
+                        <!-- Flags will be populated dynamically -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 8: Telemetry Log -->
+            <section class="panel log-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Telemetry Log</span>
+                    <span class="panel-value" id="packetCount">0 packets</span>
+                </div>
+                <div class="panel-body">
+                    <div class="log-container" id="logContainer">
+                        <div class="log-empty">Waiting for telemetry data...</div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <div class="footer-left">
+                <span class="metric">
+                    <span class="metric-label">Packets:</span>
+                    <span class="metric-value" id="totalPackets">0</span>
+                </span>
+                <span class="metric">
+                    <span class="metric-label">Valid:</span>
+                    <span class="metric-value" id="validPackets">0</span>
+                </span>
+                <span class="metric">
+                    <span class="metric-label">Errors:</span>
+                    <span class="metric-value" id="errorPackets">0</span>
+                </span>
+            </div>
+            <div class="footer-right">
+                <span class="version">v1.0.0</span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- SocketIO Client (optional) -->
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    
+    <!-- Dashboard JavaScript -->
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>
