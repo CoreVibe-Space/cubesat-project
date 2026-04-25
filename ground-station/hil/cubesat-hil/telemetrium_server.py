@@ -1,0 +1,365 @@
+"""Telemetry Dashboard Server (Tier 2).
+
+Flask-SocketIO server for real-time telemetry dashboard.
+Receives HC12 telemetry packets, serves via REST and WebSocket.
+Includes Tier 3 Dashboard UI served at / or /dashboard.
+
+This module provides:
+1. Flask-SocketIO app setup
+2. POST/GET /api/telemetry endpoints  
+3. WebSocket event handling for real-time updates
+4. Integration with HC12Parser
+5. Dashboard static file serving
+
+Usage:
+    python telemetrium_server.py  # Run server on port 5000
+
+Dependencies:
+    flask>=2.0
+    flask-socketio>=5.0 (optional for WebSocket)
+"""
+import logging
+import threading
+from dataclasses import dataclass, field
+from typing import Optional, Any
+from collections import deque
+
+# Import HC12 Parser
+import sys
+import os
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil")
+)
+from protocol_hc12 import HC12Parser, HC12Telemetry
+
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] telemetrium: %(message)s'
+)
+logger = logging.getLogger('telemetrium')
+
+
+# Try to import Flask and optional SocketIO
+FLASK_AVAILABLE = False
+FLASK_SOCKETIO_AVAILABLE = False
+
+try:
+    from flask import Flask, request, jsonify
+    FLASK_AVAILABLE = True
+except ImportError:
+    Flask = None
+    request = None
+    jsonify = None
+
+try:
+    from flask_socketio import SocketIO
+    FLASK_SOCKETIO_AVAILABLE = True
+except ImportError:
+    SocketIO = None
+
+
+@dataclass
+class TelemetryStore:
+    """In-memory telemetry storage with circular buffer."""
+    
+    max_size: int = 1000
+    _buffer: deque = field(default_factory=lambda: deque(maxlen=1000))
+    
+    def add(self, telemetry: HC12Telemetry) -> None:
+        """Add telemetry to buffer."""
+        self._buffer.append(telemetry.to_dict())
+    
+    def get_all(self) -> list:
+        """Get all telemetry as list."""
+        return list(self._buffer)
+    
+    def clear(self) -> None:
+        """Clear buffer."""
+        self._buffer.clear()
+    
+    def __len__(self) -> int:
+        return len(self._buffer)
+
+
+class TelemetryServer:
+    """Telemetry server with Flask-SocketIO integration.
+    
+    Handles:
+    - HC12 packet parsing via HC12Parser
+    - In-memory storage of telemetry
+    - Real-time WebSocket broadcast
+    - Parser metrics tracking
+    """
+    
+    def __init__(self, max_telemetry: int = 1000):
+        """Initialize server.
+        
+        Args:
+            max_telemetry: Maximum telemetry entries to store
+        """
+        self._parser = HC12Parser()
+        self._store = TelemetryStore(max_size=max_telemetry)
+        self._lock = threading.Lock()
+        
+        # Metrics
+        self._packets_received: int = 0
+        self._packets_stored: int = 0
+        
+        logger.info("TelemetryServer initialized")
+    
+    @property
+    def parser(self) -> HC12Parser:
+        """Get the HC12 parser instance."""
+        return self._parser
+    
+    def process_packet(self, packet: str) -> tuple[Optional[HC12Telemetry], str]:
+        """Process a telemetry packet.
+        
+        Args:
+            packet: Raw HC12 packet string
+            
+        Returns:
+            Tuple of (telemetry or None, status message)
+        """
+        self._packets_received += 1
+        
+        # Parse with HC12Parser
+        telemetry = self._parser.parse(packet)
+        
+        if telemetry is None:
+            return None, "parse_error"
+        
+        # Store telemetry
+        with self._lock:
+            self._store.add(telemetry)
+            self._packets_stored += 1
+        
+        # Return appropriate status based on CRC
+        if telemetry.is_valid:
+            return telemetry, "success"
+        else:
+            return telemetry, "crc_invalid"
+    
+    def get_telemetry(self) -> list:
+        """Get all stored telemetry."""
+        with self._lock:
+            return self._store.get_all()
+    
+    def get_metrics(self) -> dict:
+        """Get server metrics."""
+        parser_metrics = self._parser.get_metrics()
+        return {
+            'packets_received': self._packets_received,
+            'packets_stored': self._packets_stored,
+            'parser_total': parser_metrics.get('total_packets', 0),
+            'parser_errors': parser_metrics.get('parse_errors', 0),
+            'parser_crc_errors': parser_metrics.get('crc_errors', 0),
+            'success_rate': parser_metrics.get('success_rate', 0),
+        }
+
+
+# Global server instance
+_server: Optional['TelemetryServer'] = None
+_flask_app: Any = None
+_socketio: Any = None
+
+
+def create_app():
+    """Create and configure Flask application.
+    
+    Returns:
+        Configured Flask app (with SocketIO if available)
+    """
+    global _server, _flask_app, _socketio
+    
+    if not FLASK_AVAILABLE:
+        raise ImportError("Flask not available. Install: pip install flask")
+    
+    _flask_app = Flask(__name__)
+    _flask_app.config['SECRET_KEY'] = 'telemetry-secret-key'
+    _flask_app.config['MAX_CONTENT_LENGTH'] = 16 * 1024  # 16KB max
+    
+    # Initialize socketio if available
+    if FLASK_SOCKETIO_AVAILABLE:
+        _socketio = SocketIO(_flask_app, cors_allowed_origins="*")
+    else:
+        _socketio = None
+        logger.warning("Flask-SocketIO not available - WebSocket disabled")
+    
+    # Initialize server
+    _server = TelemetryServer()
+    
+    # Register routes
+    _register_routes(_flask_app)
+    
+    logger.info("Flask app created (socketio=" + str(FLASK_SOCKETIO_AVAILABLE) + ")")
+    return _flask_app
+
+
+def _register_routes(app: Any) -> None:
+    """Register Flask routes."""
+    
+    # Dashboard static serving
+    @app.route('/dashboard')
+    @app.route('/dashboard/')
+    @app.route('/index.html')
+    def dashboard():
+        """Serve dashboard HTML."""
+        import os
+        dashboard_dir = os.path.join(os.path.dirname(__file__), 'dashboard')
+        index_path = os.path.join(dashboard_dir, 'index.html')
+        return app.send_static_file(index_path.replace('/static', '/dashboard/static'))
+    
+    @app.route('/')
+    def index():
+        """Root - serve dashboard or redirect."""
+        import os
+        dashboard_dir = os.path.join(os.path.dirname(__file__), 'dashboard')
+        index_path = os.path.join(dashboard_dir, 'index.html')
+        
+        if os.path.exists(index_path):
+            with open(index_path, 'r') as f:
+                return f.read(), 200, {'Content-Type': 'text/html'}
+        else:
+            return '''
+            <html>
+            <head><title>CubeSat Telemetry</title></head>
+            <body>
+            <h1>CubeSat Telemetry Dashboard</h1>
+            <p>Server running. API at <a href="/api/telemetry">/api/telemetry</a></p>
+            </body>
+            </html>
+            '''
+    
+    @app.route('/static/<path:filename>')
+    def static_files(filename):
+        """Serve dashboard static files."""
+        import os
+        dashboard_dir = os.path.join(os.path.dirname(__file__), 'dashboard')
+        static_dir = os.path.join(dashboard_dir, 'static')
+        file_path = os.path.join(static_dir, filename)
+        
+        if os.path.exists(file_path):
+            # Determine content type
+            from flask import send_file
+            ext = os.path.splitext(file_path)[1].lower()
+            mimetypes = {
+                '.css': 'text/css',
+                '.js': 'application/javascript',
+                '.html': 'text/html',
+            }
+            return send_file(file_path, mimetype=mimetypes.get(ext, 'text/plain'))
+        return 'Not Found', 404
+    
+    @app.route('/api/telemetry', methods=['GET'])
+    def get_telemetry():
+        """GET - Return stored telemetry as JSON list."""
+        if _server is None:
+            return jsonify({'error': 'Server not initialized'}), 500
+        
+        telemetry = _server.get_telemetry()
+        return jsonify(telemetry)
+    
+    @app.route('/api/telemetry', methods=['POST'])
+    def post_telemetry():
+        """POST - Receive telemetry packet.
+        
+        Accepts HC12 packet as JSON: {"packet": "[JSON] {ts:...,m:...,...}"}
+        Also accepts raw text (text/plain) for backward compatibility.
+        Returns JSON with status.
+        """
+        if _server is None:
+            return jsonify({'error': 'Server not initialized'}), 500
+        
+        # Try to parse as JSON (spec format) or raw text (fallback)
+        raw_body = request.get_data(as_text=True)
+        
+        # Try JSON first
+        packet = ''
+        try:
+            import json
+            data = json.loads(raw_body)
+            if isinstance(data, dict):
+                packet = data.get('packet', '')
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # Fallback: raw text body
+            packet = raw_body
+        
+        if not packet:
+            return jsonify({'error': 'Empty packet'}), 400
+        
+        # Parse and store
+        telemetry, status = _server.process_packet(packet)
+        
+        if telemetry is None:
+            return jsonify({
+                'status': 'error',
+                'message': 'Failed to parse packet',
+            }), 400
+        
+        # Broadcast via WebSocket if available
+        if _socketio is not None:
+            _socketio.emit('telemetry', telemetry.to_dict())
+        
+        # Return status
+        response = {
+            'status': 'ok',
+            'message': status,
+            'timestamp': telemetry.timestamp,
+        }
+        
+        if status == 'crc_invalid':
+            return jsonify(response), 400
+        
+        return jsonify(response)
+    
+    @app.route('/api/metrics', methods=['GET'])
+    def get_metrics():
+        """GET - Return server metrics."""
+        if _server is None:
+            return jsonify({'error': 'Server not initialized'}), 500
+        
+        metrics = _server.get_metrics()
+        return jsonify(metrics)
+    
+    @app.route('/api/health', methods=['GET'])
+    def health_check():
+        """GET - Health check endpoint."""
+        return jsonify({'status': 'healthy'})
+    
+    # WebSocket event handlers (if SocketIO available)
+    if _socketio is not None:
+        @_socketio.on('connect')
+        def handle_connect():
+            """Handle client connection."""
+            logger.info("Client connected via WebSocket")
+        
+        @_socketio.on('disconnect')
+        def handle_disconnect():
+            """Handle client disconnection."""
+            logger.info("Client disconnected via WebSocket")
+        
+        @_socketio.on('request_telemetry')
+        def handle_request_telemetry():
+            """Handle client requesting current telemetry."""
+            if _server:
+                telemetry = _server.get_telemetry()
+                _socketio.emit('telemetry_batch', telemetry)
+
+
+def main():
+    """Run the telemetry server."""
+    logger.info("Starting Telemetry Server on http://0.0.0.0:5000")
+    app = create_app()
+    
+    if _socketio and FLASK_SOCKETIO_AVAILABLE:
+        _socketio.run(app, host='0.0.0.0', port=5000, debug=True)
+    else:
+        logger.warning("Running without WebSocket support")
+        app.run(host='0.0.0.0', port=5000, debug=True)
+
+
+if __name__ == '__main__':
+    main()
