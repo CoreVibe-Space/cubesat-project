@@ -496,3 +496,119 @@ class TestUtilityFunctions:
 
         result = pb.degrees_to_radians(180.0)
         assert abs(result - math.pi) < 1e-6
+
+
+# ============================================================================ #
+#  Strict Mode Validation Tests                                                 #
+# ============================================================================ #
+
+
+class TestStrictModeValidation:
+    """Tests for strict mode validation in TelemetryPacket.from_text()."""
+
+    def test_validate_mode_valid_strict_false(self):
+        """Test _validate_mode with valid mode and strict=False (default)."""
+        # Valid mode 0-5 should return valid value, no warning
+        valid, warn = p._validate_mode(3, strict=False)
+        assert valid == 3
+        assert warn is False
+
+    def test_validate_mode_valid_strict_true(self):
+        """Test _validate_mode with valid mode and strict=True."""
+        # Valid mode should work in strict mode too
+        valid, warn = p._validate_mode(3, strict=True)
+        assert valid == 3
+        assert warn is False
+
+    def test_validate_mode_invalid_strict_false(self):
+        """Test _validate_mode with invalid mode and strict=False."""
+        # Invalid mode should return default, with warning
+        valid, warn = p._validate_mode(99, strict=False)
+        assert valid == p.FlightMode.FM_BOOT
+        assert warn is True
+
+    def test_validate_mode_invalid_strict_true_raises(self):
+        """Test _validate_mode with invalid mode and strict=True raises ValueError."""
+        with pytest.raises(ValueError) as exc_info:
+            p._validate_mode(99, strict=True)
+        assert "mode" in str(exc_info.value).lower()
+        assert "99" in str(exc_info.value)
+        assert "0-5" in str(exc_info.value)
+
+    def test_validate_mode_negative_strict_true_raises(self):
+        """Test _validate_mode with negative mode and strict=True raises ValueError."""
+        with pytest.raises(ValueError) as exc_info:
+            p._validate_mode(-5, strict=True)
+        assert "mode" in str(exc_info.value).lower()
+        assert "-5" in str(exc_info.value)
+
+    def test_validate_attitude_valid_strict_true(self):
+        """Test _validate_attitude with valid angles and strict=True."""
+        valid, warnings = p._validate_attitude([45.0, -30.0, 90.0], strict=True)
+        # Should succeed without warnings
+        assert len(warnings) == 0
+        # Values should be converted to radians
+        assert valid[0] is not None
+
+    def test_validate_attitude_out_of_bounds_strict_true_raises(self):
+        """Test _validate_attitude with out-of-bounds and strict=True raises."""
+        # roll=200 is out of bounds (±180)
+        with pytest.raises(ValueError) as exc_info:
+            p._validate_attitude([200.0, 0.0, 0.0], strict=True)
+        assert "roll" in str(exc_info.value).lower() or "attitude" in str(exc_info.value).lower()
+
+    def test_validate_flags_valid_strict_false(self):
+        """Test _validate_flags with valid flags and strict=False."""
+        valid, warn = p._validate_flags(0xFF, strict=False)
+        assert valid == 0xFF
+        assert warn is False
+
+    def test_validate_flags_valid_strict_true(self):
+        """Test _validate_flags with valid flags and strict=True."""
+        valid, warn = p._validate_flags(0xFF, strict=True)
+        assert valid == 0xFF
+        assert warn is False
+
+    def test_validate_flags_invalid_strict_true_raises(self):
+        """Test _validate_flags with invalid flags and strict=True raises ValueError."""
+        with pytest.raises(ValueError) as exc_info:
+            p._validate_flags(0xFF01, strict=True)
+        assert "flags" in str(exc_info.value).lower()
+        assert "ff01" in str(exc_info.value).lower()
+
+    def test_from_text_strict_true_invalid_mode_raises(self):
+        """Test from_text with strict=True and invalid mode raises ValueError."""
+        text = "[telemetry] Tx mode=99"
+        with pytest.raises(ValueError) as exc_info:
+            p.TelemetryPacket.from_text(text, strict=True)
+        assert "mode" in str(exc_info.value).lower()
+
+    def test_from_text_strict_true_valid_mode_succeeds(self):
+        """Test from_text with strict=True and valid mode succeeds."""
+        text = "[telemetry] Tx mode=3 att=[45.0,-30.0,90.0] flags=0x03"
+        packet = p.TelemetryPacket.from_text(text, strict=True)
+        assert packet is not None
+        assert packet.mode == 3
+
+    def test_from_text_strict_false_invalid_mode_warns(self):
+        """Test from_text with strict=False and invalid mode emits warning."""
+        import warnings
+
+        text = "[telemetry] Tx mode=99"
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            packet = p.TelemetryPacket.from_text(text, strict=False)
+            assert len(w) > 0
+            assert any("mode" in str(warning.message).lower() for warning in w)
+
+    def test_from_text_default_strict_false_backward_compatible(self):
+        """Test from_text without strict argument works as before."""
+        text = "[telemetry] Tx mode=99"
+        # Should not raise, just warn
+        import warnings
+
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            packet = p.TelemetryPacket.from_text(text)
+            # Should use default (FM_BOOT=0)
+            assert packet.mode == 0
