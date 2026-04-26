@@ -16,6 +16,7 @@ class Topics(Enum):
     ORBITAL_STATE = "orbital_state"
     SENSOR_DATA = "sensor_data"
     GROUND_STATION = "ground_station"
+    COMMAND_RESPONSES = "command_responses"
 
 
 @dataclass

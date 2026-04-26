@@ -32,6 +32,9 @@ sys.path.insert(
 )
 from protocol_hc12 import HC12Parser, HC12Telemetry
 
+import socket
+import json
+
 
 # Configure logging
 logging.basicConfig(
@@ -107,7 +110,50 @@ class TelemetryServer:
         self._packets_received: int = 0
         self._packets_stored: int = 0
         
+        # Broker connection
+        self._broker_socket = None
+        self._broker_connected = False
+        self._broker_host = "127.0.0.1"
+        self._broker_port = 5555
+        
         logger.info("TelemetryServer initialized")
+        self._connect_to_broker()
+
+    def _connect_to_broker(self):
+        """Establish connection to the message broker."""
+        try:
+            self._broker_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._broker_socket.connect((self._broker_host, self._broker_port))
+            
+            # Register with broker
+            reg_msg = {"type": "REGISTER", "component_type": "dashboard_server"}
+            self._broker_socket.send(json.dumps(reg_msg).encode() + b"\n")
+            
+            self._broker_connected = True
+            logger.info(f"Connected to broker at {self._broker_host}:{self._broker_port}")
+        except Exception as e:
+            logger.warning(f"Could not connect to broker: {e}")
+            self._broker_connected = False
+
+    def send_command(self, command: str) -> bool:
+        """Publish a command to the broker."""
+        if not self._broker_connected:
+            self._connect_to_broker()
+            
+        if self._broker_connected:
+            try:
+                msg = {
+                    "type": "PUBLISH",
+                    "topic": "commands",
+                    "data": command
+                }
+                self._broker_socket.send(json.dumps(msg).encode() + b"\n")
+                logger.info(f"Command published: {command}")
+                return True
+            except Exception as e:
+                logger.error(f"Failed to publish command: {e}")
+                self._broker_connected = False
+        return False
     
     @property
     def parser(self) -> HC12Parser:
@@ -315,6 +361,43 @@ def _register_routes(app: Any) -> None:
         
         return jsonify(response)
     
+    @app.route('/api/command', methods=['POST'])
+    def send_cmd():
+        data = request.get_json()
+        if not data or 'command' not in data:
+            return jsonify({"status": "error", "message": "No command provided"}), 400
+            
+        command = data['command']
+        
+        if _server is None:
+            return jsonify({"status": "error", "message": "Server not initialized"}), 503
+            
+        success = _server.send_command(command)
+        
+        if success:
+            return jsonify({"status": "success", "command": command})
+        else:
+            return jsonify({"status": "error", "message": "Failed to send command to broker"}), 500
+
+    @app.route('/api/response', methods=['POST'])
+    def receive_response():
+        global _socketio
+        data = request.get_json()
+        if not data or 'response' not in data:
+            return jsonify({"status": "error", "message": "No response text provided"}), 400
+            
+        text = data['response']
+        logger.info(f"OBC Response: {text}")
+        
+        # Broadcast to all web clients
+        if _socketio is not None:
+            logger.info(f"Emitting command_response via SocketIO: {text[:30]}...")
+            _socketio.emit('command_response', {'text': text})
+        else:
+            logger.warning("Cannot emit command_response: _socketio is None at runtime")
+            
+        return jsonify({"status": "success"})
+
     @app.route('/api/metrics', methods=['GET'])
     def get_metrics():
         """GET - Return server metrics."""

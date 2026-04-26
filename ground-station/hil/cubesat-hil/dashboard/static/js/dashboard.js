@@ -470,6 +470,13 @@
                     data.forEach(processTelemetry);
                 });
 
+                state.socketIO.on('command_response', (data) => {
+                    console.log('[Dashboard] Received command response:', data);
+                    if (data && data.text) {
+                        addToCommandHistory(data.text, 'received');
+                    }
+                });
+
                 return;
             } catch (e) {
                 console.warn('[Dashboard] SocketIO connection failed:', e);
@@ -928,11 +935,133 @@
         requestAnimationFrame(animateAttitude);
     }
 
+    // ========================================
+    // Command Console
+    // ========================================
+
+    function initCommandConsole() {
+        const input = document.getElementById('commandInput');
+        const btn = document.getElementById('sendCommandBtn');
+        const history = document.getElementById('commandHistory');
+        const toggleBtn = document.getElementById('toggleConsoleBtn');
+        const minimizeBtn = document.getElementById('minimizeConsoleBtn');
+        const commandPanel = document.getElementById('commandPanel');
+        const dashboard = document.querySelector('.dashboard');
+
+        if (!input || !btn || !history) return;
+
+        // Toggle logic
+        const toggleConsole = () => {
+            if (!commandPanel) return;
+            commandPanel.classList.toggle('collapsed');
+            if (dashboard) {
+                dashboard.classList.toggle('console-expanded');
+            }
+        };
+
+        if (toggleBtn) toggleBtn.addEventListener('click', toggleConsole);
+        if (minimizeBtn) minimizeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleConsole();
+        });
+        
+        // Header toggle
+        const header = commandPanel?.querySelector('.console-header');
+        if (header) header.addEventListener('click', toggleConsole);
+
+        btn.addEventListener('click', () => {
+            const cmd = input.value.trim();
+            if (cmd) {
+                window.sendCommand(cmd);
+                input.value = '';
+            }
+        });
+
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                const cmd = input.value.trim();
+                if (cmd) {
+                    window.sendCommand(cmd);
+                    input.value = '';
+                }
+            }
+        });
+
+        addToCommandHistory('System: Command link ready.', 'system');
+    }
+
+    window.sendCommand = async function(command) {
+        const history = document.getElementById('commandHistory');
+        if (!history) return;
+
+        addToCommandHistory(command, 'sent');
+
+        try {
+            const response = await fetch('/api/command', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ command: command })
+            });
+
+            const result = await response.json();
+            if (result.status === 'success') {
+                // Success
+            } else {
+                addToCommandHistory(`Error: ${result.message}`, 'error');
+            }
+        } catch (error) {
+            addToCommandHistory(`System Error: Failed to reach uplink`, 'error');
+            console.error('Command failed:', error);
+        }
+    };
+
+    function addToCommandHistory(text, type) {
+        const history = document.getElementById('commandHistory');
+        if (!history) return;
+
+        // Split by newlines to handle multi-line responses propperly
+        const lines = text.split('\n');
+        
+        lines.forEach(t => {
+            if (!t.trim() && lines.length > 1) return; // Skip empty lines in multi-line blocks
+            
+            const line = document.createElement('div');
+            line.className = `cmd-line ${type}`;
+            
+            // Basic syntax highlighting for common OBC patterns
+            if (type === 'received') {
+                let html = t;
+                html = html.replace(/\[(CMD|TLM|ERR|OK)\]/g, '<span class="cmd-tag">$1</span>');
+                html = html.replace(/=(OK|true|1)/g, '=<span class="val-ok">$1</span>');
+                html = html.replace(/=(ERR|false|0)/g, '=<span class="val-err">$1</span>');
+                line.innerHTML = html;
+            } else {
+                line.textContent = t;
+            }
+            
+            history.appendChild(line);
+        });
+
+        // Scroll to bottom
+        history.scrollTop = history.scrollHeight;
+
+        // Limit history size
+        while (history.childNodes.length > 100) {
+            history.removeChild(history.firstChild);
+        }
+    }
+
     // Start when DOM is ready
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
+        document.addEventListener('DOMContentLoaded', () => {
+            init();
+            initCommandConsole();
+        });
     } else {
         init();
+        initCommandConsole();
     }
 
 })();
