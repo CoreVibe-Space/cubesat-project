@@ -171,6 +171,7 @@ class BrokerPublisher:
                 "memory_usage": 50.0,
                 "roll": roll_deg,
                 "pitch": pitch_deg,
+                "yaw": yaw_deg,
                 "real": {
                 "timestamp_ms": real_data.timestamp_ms,
                 "attitude_rad": real_data.attitude_rad.tolist(),
@@ -335,9 +336,9 @@ class GroundStationLink(SatelliteLinkBase):
                 data = RealtimeData()
                 data.timestamp_ms = payload.get('ts', int(time.time() * 1000))
                 
-                # attitude in degrees (roll, pitch, yaw)
+                # attitude in radians (roll, pitch, yaw)
                 att = payload.get('a', [0, 0, 0])
-                data.attitude_rad = np.radians([att[0], att[1], att[2]])
+                data.attitude_rad = np.array([att[0], att[1], att[2]])
                 data.rates_rad_s = np.zeros(3)
                 
                 data.flags = payload.get('f', 0)
@@ -363,7 +364,7 @@ class GroundStationLink(SatelliteLinkBase):
                 att_match = re.search(r'att=\[([^\]]+)\]', line)
                 if att_match:
                     att_vals = [float(x) for x in att_match.group(1).split(',')]
-                    data.attitude_rad = np.radians(att_vals)
+                    data.attitude_rad = np.array(att_vals)
                 else:
                     data.attitude_rad = np.zeros(3)
                     
@@ -396,7 +397,7 @@ class GroundStationLink(SatelliteLinkBase):
                 else:
                     data.timestamp_ms = int(time.time() * 1000)  # ms from boot as fallback
                 
-                data.attitude_rad = np.radians([
+                data.attitude_rad = np.array([
                     float(roll_match.group(1)),
                     float(pitch_match.group(1)),
                     float(yaw_match.group(1))
