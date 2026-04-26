@@ -177,7 +177,7 @@ def create_app():
     if not FLASK_AVAILABLE:
         raise ImportError("Flask not available. Install: pip install flask")
     
-    _flask_app = Flask(__name__)
+    _flask_app = Flask(__name__, static_folder='dashboard/static')
     _flask_app.config['SECRET_KEY'] = 'telemetry-secret-key'
     _flask_app.config['MAX_CONTENT_LENGTH'] = 16 * 1024  # 16KB max
     
@@ -328,6 +328,18 @@ def _register_routes(app: Any) -> None:
     def health_check():
         """GET - Health check endpoint."""
         return jsonify({'status': 'healthy'})
+    
+    @app.route('/api/latest', methods=['GET'])
+    def get_latest():
+        """GET - Return latest telemetry packet."""
+        if _server is None:
+            return jsonify({'error': 'Server not initialized'}), 500
+        
+        # Get all and return latest
+        telemetry = _server.get_telemetry()
+        if telemetry:
+            return jsonify(telemetry[-1])
+        return jsonify({'error': 'No telemetry'})
     
     # WebSocket event handlers (if SocketIO available)
     if _socketio is not None:

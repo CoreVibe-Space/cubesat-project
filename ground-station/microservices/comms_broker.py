@@ -9,11 +9,15 @@ import threading
 import logging
 import signal
 import sys
+import os
 from datetime import datetime
 from typing import Dict, Set, Optional, Any
 from dataclasses import dataclass, asdict
 
-from .config import (
+# Fix imports for direct execution
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from config import (
     BrokerConfig,
     Topics,
     MessageType,

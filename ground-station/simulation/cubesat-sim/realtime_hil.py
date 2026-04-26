@@ -24,6 +24,7 @@ from enum import Enum
 import re
 import serial
 import socket
+from dataclasses import dataclass, field
 
 
 class FusionMode(Enum):
@@ -33,21 +34,29 @@ class FusionMode(Enum):
     COMPARE = "compare"      # No correction - for validation
 
 
+@dataclass
 class RealtimeData:
-    """Container for real satellite telemetry data."""
+    timestamp_ms: int = 0
+    attitude_rad: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    rates_rad_s: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    temp_valid: bool = False
+    imu_valid: bool = False
+    gps_valid: bool = False
+    gps_lat: float = 0.0
+    gps_lon: float = 0.0
+    flags: int = 0
+    received: bool = False
     
-    def __init__(self):
-        self.timestamp_ms: int = 0
-        self.attitude_rad: np.ndarray = np.zeros(3)
-        self.rates_rad_s: np.ndarray = np.zeros(3)
-        self.temp_C: float = 25.0
-        self.flags: int = 0
-        self.imu_valid: bool = False
-        self.temp_valid: bool = False
-        self.received: bool = False
-        self.gps_valid: bool = False
-        self.gps_lat: Optional[float] = None
-        self.gps_lon: Optional[float] = None
+    # Extended telemetry
+    temp: float = 25.0
+    humidity: float = 0.0
+    lux: float = 0.0
+    sun_x: float = 0.0
+    sun_y: float = 0.0
+    voltage: int = 0
+    current: int = 0
+    power: int = 0
+    mode: int = 0
 
 
 class BrokerPublisher:
@@ -115,14 +124,24 @@ class BrokerPublisher:
                 "memory_usage": 50.0,
                 "roll": roll_deg,
                 "pitch": pitch_deg,
-                "yaw": yaw_deg,
-                "temperature": real_data.temp_C if real_data.received else 25.0,
-                "battery_voltage": 3.7,
-                "sensors": {
-                    "imu_valid": real_data.imu_valid,
-                    "mag_valid": real_data.imu_valid,
-                    "temp_valid": real_data.temp_valid
-                },
+                "real": {
+                "timestamp_ms": real_data.timestamp_ms,
+                "attitude_rad": real_data.attitude_rad.tolist(),
+                "rates_rad_s": real_data.rates_rad_s.tolist(),
+                "flags": real_data.flags,
+                "gps_valid": real_data.gps_valid,
+                "gps_lat": real_data.gps_lat,
+                "gps_lon": real_data.gps_lon,
+                "temp": real_data.temp,
+                "humidity": real_data.humidity,
+                "lux": real_data.lux,
+                "sun_x": real_data.sun_x,
+                "sun_y": real_data.sun_y,
+                "voltage": real_data.voltage,
+                "current": real_data.current,
+                "power": real_data.power,
+                "mode": real_data.mode
+            } if real_data else None,
                 "error_count": 0,
                 "command_count": 0,
                 "packet_id": int(t * 10) % 1000
@@ -240,7 +259,58 @@ class GroundStationLink(SatelliteLinkBase):
             self._ser.close()
 
     def _parse_line(self, line: str) -> Optional[RealtimeData]:
-        """Parse Ground Station format line."""
+        """Parse Ground Station format line (Text, HC12 JSON, or [telemetry])."""
+        if line.startswith('[JSON]'):
+            try:
+                payload = json.loads(line[6:])
+                data = RealtimeData()
+                data.timestamp_ms = payload.get('ts', int(time.time() * 1000))
+                
+                # attitude in degrees (roll, pitch, yaw)
+                att = payload.get('a', [0, 0, 0])
+                data.attitude_rad = np.radians([att[0], att[1], att[2]])
+                data.rates_rad_s = np.zeros(3)
+                
+                data.flags = payload.get('f', 0)
+                data.imu_valid = True
+                data.temp_valid = 't' in payload
+                
+                gps = payload.get('g', [0, 0, 0])
+                if gps != [0, 0, 0]:
+                    data.gps_valid = True
+                    data.gps_lat = gps[0]
+                    data.gps_lon = gps[1]
+                
+                data.received = True
+                return data
+            except Exception:
+                pass
+
+        if line.startswith('[telemetry]'):
+            try:
+                data = RealtimeData()
+                data.timestamp_ms = int(time.time() * 1000)
+                
+                att_match = re.search(r'att=\[([^\]]+)\]', line)
+                if att_match:
+                    att_vals = [float(x) for x in att_match.group(1).split(',')]
+                    data.attitude_rad = np.radians(att_vals)
+                else:
+                    data.attitude_rad = np.zeros(3)
+                    
+                data.rates_rad_s = np.zeros(3)
+                
+                flags_match = re.search(r'flags=(0x[0-9a-fA-F]+)', line)
+                flags = int(flags_match.group(1), 16) if flags_match else 0
+                data.flags = flags
+                data.imu_valid = bool(flags & 0x01)
+                data.temp_valid = bool(flags & 0x02)
+                
+                data.received = True
+                return data
+            except Exception:
+                pass
+                
         try:
             roll_match = re.search(r'Roll=([-\d.]+)', line)
             pitch_match = re.search(r'Pitch=([-\d.]+)', line)
@@ -248,17 +318,59 @@ class GroundStationLink(SatelliteLinkBase):
             
             if roll_match and pitch_match and yaw_match:
                 data = RealtimeData()
+                
+                # Extract RTC timestamp if present (Unix seconds from OBC)
+                rtc_match = re.search(r'RTC=(\d+)', line)
+                if rtc_match:
+                    # RTC is Unix seconds - store as timestamp_ms (bridge expects seconds)
+                    data.timestamp_ms = int(rtc_match.group(1))
+                else:
+                    data.timestamp_ms = int(time.time() * 1000)  # ms from boot as fallback
+                
                 data.attitude_rad = np.radians([
                     float(roll_match.group(1)),
                     float(pitch_match.group(1)),
                     float(yaw_match.group(1))
                 ])
                 data.rates_rad_s = np.array([0.0, 0.0, 0.0])
-                data.timestamp_ms = int(time.time() * 1000)
                 
                 data.imu_valid = "IMU=OK" in line
-                data.temp_valid = "Temp=OK" in line
+                data.temp_valid = "Temp=" in line
                 data.flags = 0x01 if data.imu_valid else 0x00
+                
+                mode_match = re.search(r'Mode=(\d+)', line)
+                if mode_match:
+                    data.mode = int(mode_match.group(1))
+                    
+                temp_match = re.search(r'Temp=([-\d.]+)C?', line)
+                if temp_match:
+                    data.temp = float(temp_match.group(1))
+                    data.temp_valid = True
+                    
+                hum_match = re.search(r'Hum=([-\d.]+)%?', line)
+                if hum_match:
+                    data.humidity = float(hum_match.group(1))
+                    
+                lux_match = re.search(r'Lux=([-\d.]+)', line)
+                if lux_match:
+                    data.lux = float(lux_match.group(1))
+                    
+                sun_match = re.search(r'Sun=\[([-\d.]+),([-\d.]+)\]', line)
+                if sun_match:
+                    data.sun_x = float(sun_match.group(1))
+                    data.sun_y = float(sun_match.group(2))
+                    
+                v_match = re.search(r'V=([-\d]+)mV', line)
+                if v_match:
+                    data.voltage = int(v_match.group(1))
+                    
+                i_match = re.search(r'I=([-\d]+)mA', line)
+                if i_match:
+                    data.current = int(i_match.group(1))
+                    
+                p_match = re.search(r'P=([-\d]+)mW', line)
+                if p_match:
+                    data.power = int(p_match.group(1))
                 
                 gps_lat_match = re.search(r'gps_lat=([-\d.]+)', line)
                 gps_lon_match = re.search(r'gps_lon=([-\d.]+)', line)
@@ -271,8 +383,12 @@ class GroundStationLink(SatelliteLinkBase):
                 
                 data.received = True
                 return data
-        except Exception:
-            pass
+            else:
+                print(f"[DEBUG PARSE FAIL] Regex did not match Roll/Pitch/Yaw in: {line}")
+        except Exception as e:
+            print(f"[DEBUG EXCEPTION] {e}")
+            import traceback
+            traceback.print_exc()
         return None
 
     def get_latest(self) -> Optional[RealtimeData]:
@@ -289,7 +405,7 @@ class GroundStationLink(SatelliteLinkBase):
                 line, self._buffer = self._buffer.split(b"\n", 1)
                 line = line.strip().decode('utf-8', errors='ignore')
                 
-                if line.startswith("Mode="):
+                if "Mode=" in line or "[JSON]" in line or "[telemetry]" in line:
                     parsed = self._parse_line(line)
                     if parsed:
                         self._latest_data = parsed
@@ -416,9 +532,8 @@ def main():
     time.sleep(3)  # Wait for satellite to send telemetry
     
     # Display header
-    print(f"{'t[s]':>7}  {'Real Roll°':>10}  {'Real Pitch°':>10}  {'Real Yaw°':>10}  "
-          f"{'Sim Roll°':>10}  {'Sim Pitch°':>10}  {'Sim Yaw°':>10}  {'Mode':>10}")
-    print("-" * 90)
+    print(f"{'t[s]':>6} | {'Roll°':>6} {'Pitch°':>6} {'Yaw°':>6} | {'IMU':>3} | {'T[C]':>5} {'H[%]':>4} {'V[mV]':>5} {'Lux':>5} | {'Mode':>4}")
+    print("-" * 85)
     
     # Simulation state
     sim_euler_deg = np.array([0.0, 0.0, 0.0])
@@ -484,13 +599,16 @@ def main():
             # Display output
             if t - last_print >= 1.0:
                 if has_real:
-                    real_str = f"{real_euler_deg[0]:>10.2f} {real_euler_deg[1]:>10.2f} {real_euler_deg[2]:>10.2f}"
+                    mode_str = str(real_data.mode) if hasattr(real_data, 'mode') else "N/A"
+                    r = np.degrees(real_data.attitude_rad[0])
+                    p = np.degrees(real_data.attitude_rad[1])
+                    y = np.degrees(real_data.attitude_rad[2])
+                    imu_st = "OK" if real_data.imu_valid else "ERR"
+                    print(f"{t:>6.1f} | {r:>6.1f} {p:>6.1f} {y:>6.1f} | {imu_st:>3} | "
+                          f"{real_data.temp:>5.1f} {real_data.humidity:>4.1f} {real_data.voltage:>5d} {real_data.lux:>5.0f} | "
+                          f"{mode_str:>4}")
                 else:
-                    real_str = "    --     " * 3
-                
-                print(f"{t:>7.1f}  {real_str}  "
-                      f"{sim_euler_deg[0]:>10.2f} {sim_euler_deg[1]:>10.2f} {sim_euler_deg[2]:>10.2f}  "
-                      f"{fusion_mode.value:>10}")
+                    print(f"{t:>6.1f} |   --     --     --   | --- |  --   --    --    --  | init")
                 last_print = t
             
             # Write log

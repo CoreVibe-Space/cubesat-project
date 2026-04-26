@@ -16,8 +16,12 @@ from typing import Optional, Dict, Any, List
 from dataclasses import dataclass, asdict
 import signal
 import sys
+import os
 
-from .config import (
+# Fix imports for direct execution
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from config import (
     OBCConfig,
     Topics,
     MessageType,
