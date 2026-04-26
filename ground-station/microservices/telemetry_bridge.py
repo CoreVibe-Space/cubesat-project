@@ -652,10 +652,17 @@ def main():
         dashboard_url=args.dashboard,
     )
     
-    signal.signal(signal.SIGINT, lambda s, f: bridge.disconnect())
-    signal.signal(signal.SIGTERM, lambda s, f: bridge.disconnect())
+    def signal_handler(sig, frame):
+        bridge.logger.info("Interrupt received, shutting down gracefully...")
+        bridge._running = False
+
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
     
-    bridge.run()
+    try:
+        bridge.run()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

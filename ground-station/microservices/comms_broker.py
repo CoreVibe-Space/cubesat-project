@@ -67,9 +67,8 @@ class CommsBroker:
     
     def _signal_handler(self, signum: int, frame: Any) -> None:
         """Handle shutdown signals."""
-        self.logger.info(f"Received signal {signum}, shutting down...")
-        self.stop()
-        sys.exit(0)
+        self.logger.info("Interrupt received, shutting down gracefully...")
+        self._running = False
     
     def run(self) -> None:
         """Entry point for the launcher."""
@@ -121,9 +120,10 @@ class CommsBroker:
         )
         heartbeat_thread.start()
         
+        import time
         try:
             while self._running:
-                pass
+                time.sleep(0.5)
         except KeyboardInterrupt:
             self.stop()
     
@@ -460,7 +460,10 @@ def main():
     )
     
     broker = CommsBroker()
-    broker.start()
+    try:
+        broker.start()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

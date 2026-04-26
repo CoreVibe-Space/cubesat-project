@@ -234,10 +234,8 @@ class OrbitalSimulator:
     
     def _signal_handler(self, signum: int, frame: Any) -> None:
         """Handle shutdown signals."""
-        self.logger.info("Shutting down Orbital Simulator...")
+        self.logger.info("Interrupt received, shutting down gracefully...")
         self._running = False
-        self.disconnect()
-        sys.exit(0)
     
     def connect(self) -> bool:
         """Connect to the message broker."""
@@ -479,7 +477,10 @@ def main():
     )
     
     orbital = OrbitalSimulator()
-    orbital.run()
+    try:
+        orbital.run()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

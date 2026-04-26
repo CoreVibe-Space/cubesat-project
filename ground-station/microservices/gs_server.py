@@ -113,10 +113,8 @@ class GroundStationServer:
     
     def _signal_handler(self, signum: int, frame: Any) -> None:
         """Handle shutdown signals."""
-        self.logger.info("Shutting down Ground Station Server...")
+        self.logger.info("Interrupt received, shutting down gracefully...")
         self._running = False
-        self.disconnect()
-        sys.exit(0)
     
     def connect(self) -> bool:
         """Connect to the message broker."""
@@ -575,7 +573,10 @@ def main():
     )
     
     gs = GroundStationServer()
-    gs.run()
+    try:
+        gs.run()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

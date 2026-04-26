@@ -726,16 +726,16 @@ def main():
                 break
                 
     except KeyboardInterrupt:
-        print("\n[RT-HIL] Interrupted by user")
+        pass
     
     finally:
+        print("\n[RT-HIL] Shutting down...")
         sat_link.stop()
         if publisher:
             publisher.close()
         if log_f:
             log_f.close()
             print(f"[RT-HIL] Log saved to: {log_file}")
-        print("[RT-HIL] Done")
 
 
 if __name__ == "__main__":

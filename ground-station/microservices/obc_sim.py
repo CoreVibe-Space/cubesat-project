@@ -104,10 +104,8 @@ class OBCSimulator:
     
     def _signal_handler(self, signum: int, frame: Any) -> None:
         """Handle shutdown signals."""
-        self.logger.info("Shutting down OBC Simulator...")
+        self.logger.info("Interrupt received, shutting down gracefully...")
         self._running = False
-        self.disconnect()
-        sys.exit(0)
     
     def connect(self) -> bool:
         """Connect to the message broker."""
@@ -567,7 +565,10 @@ def main():
     )
     
     obc = OBCSimulator()
-    obc.run()
+    try:
+        obc.run()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
