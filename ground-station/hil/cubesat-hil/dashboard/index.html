@@ -5,15 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CubeSat Telemetry Dashboard</title>
     
-    <!-- JetBrains Mono Font -->
+    <!-- Fonts: JetBrains Mono (Numbers/Logs) & Outfit (UI) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
     <!-- Dashboard Styles -->
     <link rel="stylesheet" href="/static/css/dashboard.css">
 </head>
 <body>
+    <div class="bg-overlay"></div>
     <div class="dashboard">
         <!-- Header -->
         <header class="header">
@@ -58,17 +59,17 @@
                             <span class="step-dot active"></span>
                             <span class="step-label">BOOT</span>
                         </div>
-                        <div class="mode-step" id="modeStandby">
+                        <div class="mode-step" id="modeSafe">
                             <span class="step-dot"></span>
-                            <span class="step-label">STBY</span>
+                            <span class="step-label">SAFE</span>
                         </div>
-                        <div class="mode-step" id="modeActive">
+                        <div class="mode-step" id="modeDetumble">
                             <span class="step-dot"></span>
-                            <span class="step-label">ACTIVE</span>
+                            <span class="step-label">DETMB</span>
                         </div>
-                        <div class="mode-step" id="modeEmergency">
+                        <div class="mode-step" id="modeNominal">
                             <span class="step-dot"></span>
-                            <span class="step-label">EMRG</span>
+                            <span class="step-label">NOMINAL</span>
                         </div>
                     </div>
                 </div>
@@ -249,30 +250,16 @@
                             <div class="sensor-row">
                                 <span class="sensor-label">+X</span>
                                 <span class="sensor-bar">
-                                    <span class="sensor-fill" id="sunX" style="width: 0%"></span>
+                                    <span class="sensor-fill" id="sunX"></span>
                                 </span>
                                 <span class="sensor-value" id="sunXValue">0</span>
                             </div>
                             <div class="sensor-row">
-                                <span class="sensor-label">-X</span>
-                                <span class="sensor-bar">
-                                    <span class="sensor-fill" id="sunXNeg" style="width: 0%"></span>
-                                </span>
-                                <span class="sensor-value" id="sunXNegValue">0</span>
-                            </div>
-                            <div class="sensor-row">
                                 <span class="sensor-label">+Y</span>
                                 <span class="sensor-bar">
-                                    <span class="sensor-fill" id="sunY" style="width: 0%"></span>
+                                    <span class="sensor-fill" id="sunY"></span>
                                 </span>
                                 <span class="sensor-value" id="sunYValue">0</span>
-                            </div>
-                            <div class="sensor-row">
-                                <span class="sensor-label">-Y</span>
-                                <span class="sensor-bar">
-                                    <span class="sensor-fill" id="sunYNeg" style="width: 0%"></span>
-                                </span>
-                                <span class="sensor-value" id="sunYNegValue">0</span>
                             </div>
                         </div>
                     </div>
@@ -304,6 +291,39 @@
                     </div>
                 </div>
             </section>
+
+            <!-- Panel 9: Temperature Chart -->
+            <section class="panel chart-panel temp-chart-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Temperature History</span>
+                    <span class="panel-value" id="tempChartRange">-20 to 80°C</span>
+                </div>
+                <div class="panel-body">
+                    <canvas id="tempChart"></canvas>
+                </div>
+            </section>
+
+            <!-- Panel 10: Voltage Chart -->
+            <section class="panel chart-panel voltage-chart-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Voltage & Battery</span>
+                    <span class="panel-value" id="voltageChartValue">-- V</span>
+                </div>
+                <div class="panel-body">
+                    <canvas id="voltageChart"></canvas>
+                </div>
+            </section>
+
+            <!-- Panel 11: Attitude Chart -->
+            <section class="panel chart-panel attitude-chart-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Attitude Over Time</span>
+                    <span class="panel-value" id="attitudeChartValue">0°/0°/0°</span>
+                </div>
+                <div class="panel-body">
+                    <canvas id="attitudeChart"></canvas>
+                </div>
+            </section>
         </main>
 
         <!-- Footer -->
@@ -328,6 +348,9 @@
         </footer>
     </div>
 
+    <!-- Chart.js for Real-time Charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    
     <!-- SocketIO Client (optional) -->
     <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     

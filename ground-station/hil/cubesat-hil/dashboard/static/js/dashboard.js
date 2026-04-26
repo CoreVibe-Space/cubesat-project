@@ -25,7 +25,18 @@
         pollingInterval: 2000,        // Fallback polling interval (ms)
         reconnectInterval: 5000,      // Reconnection attempt interval (ms)
         maxLogEntries: 50,            // Max log entries to display
+        maxHistoryPoints: 50,        // Max points in chart history
         attitudeScale: 50,           // Attitude visualization scale
+        
+        // Alert Thresholds
+        alertTempWarningHigh: 30,     // °C
+        alertTempWarningLow: -10,   // °C
+        alertTempCriticalHigh: 40,   // °C
+        alertTempCriticalLow: -20,   // °C
+        alertVoltageWarning: 7.0,      // V
+        alertVoltageCritical: 6.5,    // V
+        alertBatteryWarning: 20,     // %
+        alertBatteryCritical: 10,    // %
     };
 
     // ========================================
@@ -41,6 +52,24 @@
         packetsValid: 0,
         packetsErrors: 0,
         attitude: { pitch: 0, roll: 0, yaw: 0 },
+        
+        // History buffers for charts
+        history: {
+            temp: [],
+            voltage: [],
+            battery: [],
+            pitch: [],
+            roll: [],
+            yaw: [],
+            timestamps: [],
+        },
+        
+        // Chart instances
+        charts: {
+            temp: null,
+            voltage: null,
+            attitude: null,
+        },
     };
 
     // ========================================
@@ -49,10 +78,18 @@
     
     /**
      * Format timestamp from telemetry
+     * Detects if value is Unix seconds or ms since boot
+     * JS Date() always interprets as ms:
+     * - Unix seconds (> 1e9): multiply by 1000
+     * - ms since boot (< 1e9): use directly
      */
     function formatTime(timestamp) {
         if (!timestamp) return '--:--:--';
-        const date = new Date(timestamp * 1000);
+        
+        // Unix seconds are > 1e9 (year 2001+), ms since boot are < 1e9
+        const ms = (timestamp > 1e9) ? timestamp * 1000 : timestamp;
+        
+        const date = new Date(ms);
         return date.toLocaleTimeString('en-US', { 
             hour12: false, 
             hour: '2-digit', 
@@ -86,6 +123,231 @@
     }
 
     // ========================================
+    // Chart Initialization
+    // ========================================
+    
+    function initCharts() {
+        // Common chart options
+        const commonOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 300 },
+            plugins: {
+                legend: {
+                    display: true,
+                    labels: {
+                        color: '#94a3b8',
+                        font: { family: "'JetBrains Mono', monospace", size: 10 },
+                        boxWidth: 12,
+                        padding: 8,
+                    },
+                },
+            },
+            scales: {
+                x: {
+                    display: true,
+                    grid: { color: 'rgba(255,255,255,0.05)' },
+                    ticks: { color: '#64748b', font: { size: 9 } },
+                },
+                y: {
+                    display: true,
+                    grid: { color: 'rgba(255,255,255,0.05)' },
+                    ticks: { color: '#64748b', font: { size: 9 } },
+                },
+            },
+        };
+
+        // Temperature Chart
+        const tempCtx = document.getElementById('tempChart').getContext('2d');
+        state.charts.temp = new Chart(tempCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Temperature (°C)',
+                    data: [],
+                    borderColor: '#00d4ff',
+                    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 2,
+                    borderWidth: 2,
+                }],
+            },
+            options: {
+                ...commonOptions,
+                scales: {
+                    ...commonOptions.scales,
+                    y: {
+                        ...commonOptions.scales.y,
+                        min: -20,
+                        max: 80,
+                        title: { display: true, text: '°C', color: '#64748b' },
+                    },
+                },
+            },
+        });
+
+        // Voltage Chart
+        const voltageCtx = document.getElementById('voltageChart').getContext('2d');
+        state.charts.voltage = new Chart(voltageCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    {
+                        label: 'VBAT (V)',
+                        data: [],
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 2,
+                        borderWidth: 2,
+                    },
+                    {
+                        label: 'Battery %',
+                        data: [],
+                        borderColor: '#f59e0b',
+                        backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 2,
+                        borderWidth: 2,
+                        yAxisID: 'y1',
+                    },
+                ],
+            },
+            options: {
+                ...commonOptions,
+                scales: {
+                    x: commonOptions.scales.x,
+                    y: {
+                        ...commonOptions.scales.y,
+                        min: 6,
+                        max: 8,
+                        position: 'left',
+                        title: { display: true, text: 'V', color: '#64748b' },
+                    },
+                    y1: {
+                        ...commonOptions.scales.y,
+                        min: 0,
+                        max: 100,
+                        position: 'right',
+                        grid: { drawOnChartArea: false },
+                        title: { display: true, text: '%', color: '#64748b' },
+                    },
+                },
+            },
+        });
+
+        // Attitude Chart
+        const attitudeCtx = document.getElementById('attitudeChart').getContext('2d');
+        state.charts.attitude = new Chart(attitudeCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    {
+                        label: 'Pitch',
+                        data: [],
+                        borderColor: '#ff5252',
+                        tension: 0.3,
+                        pointRadius: 2,
+                        borderWidth: 1.5,
+                    },
+                    {
+                        label: 'Roll',
+                        data: [],
+                        borderColor: '#00e676',
+                        tension: 0.3,
+                        pointRadius: 2,
+                        borderWidth: 1.5,
+                    },
+                    {
+                        label: 'Yaw',
+                        data: [],
+                        borderColor: '#00d4ff',
+                        tension: 0.3,
+                        pointRadius: 2,
+                        borderWidth: 1.5,
+                    },
+                ],
+            },
+            options: {
+                ...commonOptions,
+                scales: {
+                    ...commonOptions.scales,
+                    y: {
+                        ...commonOptions.scales.y,
+                        min: -180,
+                        max: 180,
+                        title: { display: true, text: 'degrees', color: '#64748b' },
+                    },
+                },
+            },
+        });
+    }
+
+    function updateCharts(telemetry) {
+        const rawTs = telemetry.timestamp ?? telemetry.ts ?? Date.now() / 1000;
+        // Detect Unix seconds (>1e9) vs ms-since-boot (<1e9)
+        const ts = (rawTs > 1e9) ? rawTs * 1000 : rawTs;
+        const timeStr = new Date(ts).toLocaleTimeString('en-US', { 
+            hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' 
+        });
+
+        // Temperature
+        const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
+        addToHistory('temp', temp, timeStr);
+        state.charts.temp.data.labels = [...state.history.timestamps];
+        state.charts.temp.data.datasets[0].data = [...state.history.temp];
+        state.charts.temp.update('none');
+
+        // Voltage & Battery
+        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const batteryPercent = clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        addToHistory('voltage', vbat, timeStr);
+        addToHistory('battery', batteryPercent, timeStr);
+        state.charts.voltage.data.labels = [...state.history.timestamps];
+        state.charts.voltage.data.datasets[0].data = [...state.history.voltage];
+        state.charts.voltage.data.datasets[1].data = [...state.history.battery];
+        state.charts.voltage.update('none');
+        document.getElementById('voltageChartValue').textContent = `${vbat.toFixed(2)} V`;
+
+        // Attitude
+        const pitch = telemetry.pitch ?? telemetry.attitude_pitch ?? 0;
+        const roll = telemetry.roll ?? telemetry.attitude_roll ?? 0;
+        const yaw = telemetry.yaw ?? telemetry.attitude_yaw ?? 0;
+        addToHistory('pitch', pitch, timeStr);
+        addToHistory('roll', roll, timeStr);
+        addToHistory('yaw', yaw, timeStr);
+        state.charts.attitude.data.labels = [...state.history.timestamps];
+        state.charts.attitude.data.datasets[0].data = [...state.history.pitch];
+        state.charts.attitude.data.datasets[1].data = [...state.history.roll];
+        state.charts.attitude.data.datasets[2].data = [...state.history.yaw];
+        state.charts.attitude.update('none');
+        document.getElementById('attitudeChartValue').textContent = 
+            `${pitch.toFixed(0)}°/${roll.toFixed(0)}°/${yaw.toFixed(0)}°`;
+    }
+
+    function addToHistory(key, value, timeStr) {
+        state.history[key].push(value);
+        if (key === 'pitch') { // only add timestamp once
+            state.history.timestamps.push(timeStr);
+        }
+        
+        // Trim to max points
+        const max = CONFIG.maxHistoryPoints;
+        if (state.history[key].length > max) {
+            state.history[key].shift();
+            if (key === 'pitch' && state.history.timestamps.length > max) {
+                state.history.timestamps.shift();
+            }
+        }
+    }
+
+    // ========================================
     // DOM Elements
     // ========================================
     const elements = {
@@ -96,9 +358,9 @@
         modeSubtitle: document.getElementById('modeSubtitle'),
         modeIndicator: document.getElementById('modeIndicator'),
         modeBoot: document.getElementById('modeBoot'),
-        modeStandby: document.getElementById('modeStandby'),
-        modeActive: document.getElementById('modeActive'),
-        modeEmergency: document.getElementById('modeEmergency'),
+        modeSafe: document.getElementById('modeSafe'),
+        modeDetumble: document.getElementById('modeDetumble'),
+        modeNominal: document.getElementById('modeNominal'),
         
         attitudeCanvas: document.getElementById('attitudeCanvas'),
         attitudeValue: document.getElementById('attitudeValue'),
@@ -133,13 +395,9 @@
         sunIntensity: document.getElementById('sunIntensity'),
         sunAngle: document.getElementById('sunAngle'),
         sunX: document.getElementById('sunX'),
-        sunXNeg: document.getElementById('sunXNeg'),
         sunY: document.getElementById('sunY'),
-        sunYNeg: document.getElementById('sunYNeg'),
         sunXValue: document.getElementById('sunXValue'),
-        sunXNegValue: document.getElementById('sunXNegValue'),
         sunYValue: document.getElementById('sunYValue'),
-        sunYNegValue: document.getElementById('sunYNegValue'),
         
         flagsGrid: document.getElementById('flagsGrid'),
         flagsSummary: document.getElementById('flagsSummary'),
@@ -193,6 +451,13 @@
                     console.log('[Dashboard] SocketIO disconnected');
                     updateConnectionStatus('disconnected');
                     state.useWebSocket = false;
+                    startPollingFallback();
+                });
+
+                state.socketIO.on('connect_error', (error) => {
+                    console.warn('[Dashboard] SocketIO connection error:', error.message);
+                    state.useWebSocket = false;
+                    state.socketIO.disconnect();
                     startPollingFallback();
                 });
 
@@ -287,6 +552,14 @@
         updateFlags(telemetry);
         updateLog(telemetry);
         updateMetrics();
+        
+        // Update charts
+        if (state.charts.temp) {
+            updateCharts(telemetry);
+        }
+        
+        // Check alerts
+        checkAlerts(telemetry);
     }
 
     // ========================================
@@ -294,13 +567,14 @@
     // ========================================
     
     function updateFlightMode(telemetry) {
-        const mode = telemetry.flight_mode || 0;
-        const modes = ['BOOT', 'STANDBY', 'ACTIVE', 'EMERGENCY'];
+        const mode = telemetry.flight_mode ?? telemetry.mission_phase ?? 0;
+        // OBC flight modes: 0=BOOT, 1=SAFE, 2=DETUMBLE, 3=NOMINAL
+        const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL'];
         const subtitles = [
             'Initializing systems...',
-            'Waiting for commands...',
-            'Mission active',
-            'ALERT: Emergency mode!'
+            'Safe mode - waiting',
+            'Detumbling active',
+            'Mission nominal'
         ];
 
         const modeName = modes[mode] || 'UNKNOWN';
@@ -313,9 +587,9 @@
         // Update timeline
         const modeSteps = [
             elements.modeBoot,
-            elements.modeStandby,
-            elements.modeActive,
-            elements.modeEmergency,
+            elements.modeSafe,
+            elements.modeDetumble,
+            elements.modeNominal,
         ];
 
         modeSteps.forEach((step, index) => {
@@ -324,9 +598,9 @@
     }
 
     function updateAttitude(telemetry) {
-        const pitch = telemetry.pitch || 0;
-        const roll = telemetry.roll || 0;
-        const yaw = telemetry.yaw || 0;
+        const pitch = telemetry.pitch ?? telemetry.attitude_pitch ?? 0;
+        const roll = telemetry.roll ?? telemetry.attitude_roll ?? 0;
+        const yaw = telemetry.yaw ?? telemetry.attitude_yaw ?? 0;
 
         // Store for 3D visualization
         state.attitude = { pitch, roll, yaw };
@@ -435,9 +709,9 @@
     }
 
     function updatePower(telemetry) {
-        const vbus = telemetry.vbus_voltage ?? 0;
-        const vbat = telemetry.vbat_voltage ?? 0;
-        const ibus = telemetry.ibus_current ?? 0;
+        const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
 
         // Calculate battery percentage (assume 3.0V-4.2V range)
@@ -454,12 +728,12 @@
     }
 
     function updateGPS(telemetry) {
-        const lat = telemetry.latitude ?? 0;
-        const lon = telemetry.longitude ?? 0;
-        const alt = telemetry.altitude ?? 0;
-        const sats = telemetry.sat_count ?? 0;
+        const lat = telemetry.latitude ?? telemetry.gps_lat ?? 0;
+        const lon = telemetry.longitude ?? telemetry.gps_lon ?? 0;
+        const alt = telemetry.altitude ?? telemetry.gps_alt ?? 0;
+        const sats = telemetry.sat_count ?? telemetry.satellites ?? 0;
         const hdop = telemetry.hdop ?? 0;
-        const fix = telemetry.gps_fix ?? 0;
+        const fix = telemetry.gps_fix ?? telemetry.gps_valid ?? 0;
 
         const fixTypes = ['NO FIX', '2D FIX', '3D FIX'];
         const fixStr = fixTypes[fix] || 'NO FIX';
@@ -474,30 +748,50 @@
     }
 
     function updateSunSensors(telemetry) {
-        const sunX = telemetry.sun_x ?? 0;
-        const sunXNeg = telemetry.sun_x_neg ?? 0;
-        const sunY = telemetry.sun_y ?? 0;
-        const sunYNeg = telemetry.sun_y_neg ?? 0;
-
-        // Calculate total intensity
-        const total = sunX + sunXNeg + sunY + sunYNeg;
-        const maxPossible = 4000; // Theoretical max
-        const intensity = clamp((total / maxPossible) * 100, 0, 100);
+        // OBC sends: sx=0.91, sy=0.86 (0.0-1.0 normalized)
+        // API sends: sun_sensor_x, sun_sensor_y
+        const sunX = telemetry.sun_x ?? telemetry.sx ?? telemetry.sun_sensor_x ?? 0;
+        const sunY = telemetry.sun_y ?? telemetry.sy ?? telemetry.sun_sensor_y ?? 0;
+        
+        // Calculate total intensity and display percentages
+        const sunXPercent = (sunX * 100);
+        const sunYPercent = (sunY * 100);
+        const total = sunX + sunY;
+        const intensity = clamp(total * 50, 0, 100);
         
         elements.sunIntensity.textContent = `${intensity.toFixed(0)}%`;
-        elements.sunAngle.textContent = `${total.toFixed(0)} units`;
+        elements.sunAngle.textContent = `${(total * 100).toFixed(0)} units`;
 
-        // Update sensor bars
-        updateSensorBar(elements.sunX, sunX / 4095 * 100);
-        updateSensorBar(elements.sunXNeg, sunXNeg / 4095 * 100);
-        updateSensorBar(elements.sunY, sunY / 4095 * 100);
-        updateSensorBar(elements.sunYNeg, sunYNeg / 4095 * 100);
+        // Update sensor bars with color based on intensity
+        // 0-30%: red (.low), 30-70%: yellow (.medium), 70-100%: green (.high)
+        function getSunClass(percent) {
+            if (percent < 30) return 'low';
+            if (percent < 70) return 'medium';
+            return 'high';
+        }
+        
+        const sunColors = { low: '#ef4444', medium: '#f59e0b', high: '#10b981' };
+        
+        if (elements.sunX) {
+            const sunXClass = getSunClass(sunXPercent);
+            elements.sunX.classList.remove('low', 'medium', 'high');
+            elements.sunX.classList.add(sunXClass);
+            elements.sunX.style.width = `${sunXPercent}%`;
+            elements.sunX.style.backgroundColor = sunColors[sunXClass];
+            elements.sunX.style.boxShadow = `0 0 10px ${sunColors[sunXClass]}80`;
+        }
+        if (elements.sunY) {
+            const sunYClass = getSunClass(sunYPercent);
+            elements.sunY.classList.remove('low', 'medium', 'high');
+            elements.sunY.classList.add(sunYClass);
+            elements.sunY.style.width = `${sunYPercent}%`;
+            elements.sunY.style.backgroundColor = sunColors[sunYClass];
+            elements.sunY.style.boxShadow = `0 0 10px ${sunColors[sunYClass]}80`;
+        }
 
-        // Update values
-        elements.sunXValue.textContent = sunX;
-        elements.sunXNegValue.textContent = sunXNeg;
-        elements.sunYValue.textContent = sunY;
-        elements.sunYNegValue.textContent = sunYNeg;
+        // Update values (show as percentage 0-100%)
+        if (elements.sunXValue) elements.sunXValue.textContent = `${sunXPercent.toFixed(0)}%`;
+        if (elements.sunYValue) elements.sunYValue.textContent = `${sunYPercent.toFixed(0)}%`;
     }
 
     function updateSensorBar(element, percent) {
@@ -507,12 +801,12 @@
     function updateFlags(telemetry) {
         // Define flags based on telemetry fields
         const flags = [
-            { name: 'SAFE', active: telemetry.safe_mode },
-            { name: 'COMM', active: telemetry.comm_active },
-            { name: 'GPS', active: telemetry.gps_fix > 0 },
-            { name: 'SOLAR', active: telemetry.isol_current > 100 },
-            { name: 'BURN', active: telemetry.burning },
-            { name: 'DEPLOY', active: telemetry.deployed },
+            { name: 'SAFE', active: telemetry.safe_mode ?? ((telemetry.flags & 1) > 0) },
+            { name: 'COMM', active: telemetry.comm_active ?? ((telemetry.flags & 2) > 0) },
+            { name: 'GPS', active: (telemetry.gps_fix ?? telemetry.gps_valid) > 0 },
+            { name: 'SOLAR', active: (telemetry.isol_current ?? 0) > 100 },
+            { name: 'BURN', active: telemetry.burning ?? ((telemetry.flags & 4) > 0) },
+            { name: 'DEPLOY', active: telemetry.deployed ?? ((telemetry.flags & 8) > 0) },
         ];
 
         // Clear and rebuild flags grid
@@ -581,6 +875,34 @@
     }
 
     // ========================================
+    // Alert System
+    // ========================================
+    
+    function checkAlerts(telemetry) {
+        const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
+        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const batteryPercent = clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        
+        // Temperature alerts
+        const tempPanel = document.querySelector('.temp-panel');
+        tempPanel.classList.remove('alert-warning', 'alert-critical');
+        if (temp > CONFIG.alertTempCriticalHigh || temp < CONFIG.alertTempCriticalLow) {
+            tempPanel.classList.add('alert-critical');
+        } else if (temp > CONFIG.alertTempWarningHigh || temp < CONFIG.alertTempWarningLow) {
+            tempPanel.classList.add('alert-warning');
+        }
+        
+        // Power/Battery alerts
+        const powerPanel = document.querySelector('.power-panel');
+        powerPanel.classList.remove('alert-warning', 'alert-critical');
+        if (vbat < CONFIG.alertVoltageCritical || batteryPercent < CONFIG.alertBatteryCritical) {
+            powerPanel.classList.add('alert-critical');
+        } else if (vbat < CONFIG.alertVoltageWarning || batteryPercent < CONFIG.alertBatteryWarning) {
+            powerPanel.classList.add('alert-warning');
+        }
+    }
+
+    // ========================================
     // Initialization
     // ========================================
     
@@ -589,6 +911,9 @@
         
         // Set initial state
         updateConnectionStatus('connecting');
+        
+        // Initialize charts
+        initCharts();
         
         // Initialize WebSocket or polling
         initWebSocket();
