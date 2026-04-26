@@ -105,7 +105,16 @@
         if (value === undefined || value === null || value === 0) {
             return isLatitude ? '--.------' : '---.------';
         }
-        return value.toFixed(6);
+        return formatNumber(value, 6);
+    }
+
+    /**
+     * Format number with fixed decimals and forced dot separator
+     * (Ensures consistent '.' even in environments with different locales)
+     */
+    function formatNumber(value, decimals = 1) {
+        if (value === undefined || value === null || isNaN(value)) return '--';
+        return value.toFixed(decimals).replace(',', '.');
     }
 
     /**
@@ -131,6 +140,7 @@
         const commonOptions = {
             responsive: true,
             maintainAspectRatio: false,
+            locale: 'en-US',
             animation: { duration: 300 },
             plugins: {
                 legend: {
@@ -280,8 +290,8 @@
                     ...commonOptions.scales,
                     y: {
                         ...commonOptions.scales.y,
-                        min: -180,
-                        max: 180,
+                        suggestedMin: -10,
+                        suggestedMax: 10,
                         title: { display: true, text: 'degrees', color: '#64748b' },
                     },
                 },
@@ -313,7 +323,7 @@
         state.charts.voltage.data.datasets[0].data = [...state.history.voltage];
         state.charts.voltage.data.datasets[1].data = [...state.history.battery];
         state.charts.voltage.update('none');
-        document.getElementById('voltageChartValue').textContent = `${vbat.toFixed(2)} V`;
+        document.getElementById('voltageChartValue').textContent = `${formatNumber(vbat, 2)} V`;
 
         // Attitude
         const pitch = telemetry.pitch ?? telemetry.attitude_pitch ?? 0;
@@ -328,7 +338,7 @@
         state.charts.attitude.data.datasets[2].data = [...state.history.yaw];
         state.charts.attitude.update('none');
         document.getElementById('attitudeChartValue').textContent = 
-            `${pitch.toFixed(0)}°/${roll.toFixed(0)}°/${yaw.toFixed(0)}°`;
+            `${formatNumber(pitch, 0)}°/${formatNumber(roll, 0)}°/${formatNumber(yaw, 0)}°`;
     }
 
     function addToHistory(key, value, timeStr) {
@@ -613,10 +623,10 @@
         state.attitude = { pitch, roll, yaw };
 
         // Update text values
-        elements.attitudeValue.textContent = `${pitch.toFixed(0)}°/${roll.toFixed(0)}°/${yaw.toFixed(0)}°`;
-        elements.pitchValue.textContent = `${pitch.toFixed(1)}°`;
-        elements.rollValue.textContent = `${roll.toFixed(1)}°`;
-        elements.yawValue.textContent = `${yaw.toFixed(1)}°`;
+        elements.attitudeValue.textContent = `${formatNumber(pitch, 0)}°/${formatNumber(roll, 0)}°/${formatNumber(yaw, 0)}°`;
+        elements.pitchValue.textContent = `${formatNumber(pitch, 1)}°`;
+        elements.rollValue.textContent = `${formatNumber(roll, 1)}°`;
+        elements.yawValue.textContent = `${formatNumber(yaw, 1)}°`;
 
         // Draw 3D indicator
         drawAttitudeIndicator();
@@ -695,24 +705,24 @@
         const humidity = telemetry.humidity ?? 0;
 
         // Update average
-        elements.tempAvg.textContent = `${temp.toFixed(1)}°C`;
+        elements.tempAvg.textContent = `${formatNumber(temp, 1)}°C`;
 
         // Update gauges (arc from 0-100%)
         // Temperature gauge: -20°C to 80°C
         const tempPercent = clamp(mapRange(temp, -20, 80, 0, 100), 0, 100);
         const tempArc = (tempPercent / 100) * 157; // 157 = half circumference
         elements.tempGaugeFill.style.strokeDashoffset = 157 - tempArc;
-        elements.tempGaugeValue.textContent = `${temp.toFixed(0)}°`;
+        elements.tempGaugeValue.textContent = `${formatNumber(temp, 0)}°`;
 
         // Humidity gauge: 0-100%
         const humPercent = clamp(humidity, 0, 100);
         const humArc = (humPercent / 100) * 157;
         elements.humidityGaugeFill.style.strokeDashoffset = 157 - humArc;
-        elements.humidityGaugeValue.textContent = `${humidity.toFixed(0)}%`;
+        elements.humidityGaugeValue.textContent = `${formatNumber(humPercent, 0)}%`;
 
         // Update readings
-        elements.obcTemp.textContent = `${temp.toFixed(1)}°C`;
-        elements.humidity.textContent = `${humidity.toFixed(1)}%`;
+        elements.obcTemp.textContent = `${formatNumber(temp, 1)}°C`;
+        elements.humidity.textContent = `${formatNumber(humidity, 1)}%`;
     }
 
     function updatePower(telemetry) {
@@ -725,13 +735,13 @@
         const batteryPercent = clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
         
         elements.batteryFill.style.width = `${batteryPercent}%`;
-        elements.batteryText.textContent = `${batteryPercent.toFixed(0)}%`;
-        elements.batteryPercent.textContent = `${batteryPercent.toFixed(0)}%`;
+        elements.batteryText.textContent = `${formatNumber(batteryPercent, 0)}%`;
+        elements.batteryPercent.textContent = `${formatNumber(batteryPercent, 0)}%`;
 
-        elements.vbusVoltage.textContent = `${vbus.toFixed(2)} V`;
-        elements.vbatVoltage.textContent = `${vbat.toFixed(2)} V`;
-        elements.ibusCurrent.textContent = `${ibus.toFixed(0)} mA`;
-        elements.isolCurrent.textContent = `${isol.toFixed(0)} mA`;
+        elements.vbusVoltage.textContent = `${formatNumber(vbus, 2)} V`;
+        elements.vbatVoltage.textContent = `${formatNumber(vbat, 2)} V`;
+        elements.ibusCurrent.textContent = `${formatNumber(ibus, 0)} mA`;
+        elements.isolCurrent.textContent = `${formatNumber(isol, 0)} mA`;
     }
 
     function updateGPS(telemetry) {
@@ -747,9 +757,9 @@
 
         elements.latitude.textContent = formatCoord(lat, true);
         elements.longitude.textContent = formatCoord(lon, false);
-        elements.altitude.textContent = `${alt.toFixed(0)} m`;
+        elements.altitude.textContent = `${formatNumber(alt, 0)} m`;
         elements.satCount.textContent = sats;
-        elements.hdop.textContent = hdop > 0 ? hdop.toFixed(1) : '--';
+        elements.hdop.textContent = hdop > 0 ? formatNumber(hdop, 1) : '--';
         elements.gpsFix.textContent = fixStr;
         elements.gpsFixType.textContent = fixStr;
     }
@@ -766,8 +776,8 @@
         const total = sunX + sunY;
         const intensity = clamp(total * 50, 0, 100);
         
-        elements.sunIntensity.textContent = `${intensity.toFixed(0)}%`;
-        elements.sunAngle.textContent = `${(total * 100).toFixed(0)} units`;
+        elements.sunIntensity.textContent = `${formatNumber(intensity, 0)}%`;
+        elements.sunAngle.textContent = `${formatNumber(total * 100, 0)} units`;
 
         // Update sensor bars with color based on intensity
         // 0-30%: red (.low), 30-70%: yellow (.medium), 70-100%: green (.high)
@@ -797,8 +807,8 @@
         }
 
         // Update values (show as percentage 0-100%)
-        if (elements.sunXValue) elements.sunXValue.textContent = `${sunXPercent.toFixed(0)}%`;
-        if (elements.sunYValue) elements.sunYValue.textContent = `${sunYPercent.toFixed(0)}%`;
+        if (elements.sunXValue) elements.sunXValue.textContent = `${formatNumber(sunXPercent, 0)}%`;
+        if (elements.sunYValue) elements.sunYValue.textContent = `${formatNumber(sunYPercent, 0)}%`;
     }
 
     function updateSensorBar(element, percent) {
