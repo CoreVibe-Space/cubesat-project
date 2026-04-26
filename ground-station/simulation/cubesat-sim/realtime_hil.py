@@ -76,7 +76,7 @@ class BrokerPublisher:
         try:
             self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self._socket.connect((self.host, self.port))
-            self._socket.settimeout(1.0)
+            self._socket.settimeout(0.1)  # Low timeout for non-blocking feel
             
             register_msg = {"type": "REGISTER", "component_type": "realtime_hil"}
             self._send(register_msg)
@@ -87,12 +87,47 @@ class BrokerPublisher:
             orbital_msg = {"type": "SUBSCRIBE", "topic": "orbital_state"}
             self._send(orbital_msg)
             
+            # Subscribe to commands from dashboard
+            command_msg = {"type": "SUBSCRIBE", "topic": "commands"}
+            self._send(command_msg)
+            
             self._connected = True
             print(f"[Broker] Connected to {self.host}:{self.port}")
             return True
         except Exception as e:
             print(f"[Broker] Connection failed: {e}")
             return False
+    
+    def get_command(self) -> Optional[str]:
+        """Check for incoming commands from the broker."""
+        if not self._socket or not self._connected:
+            return None
+            
+        try:
+            # Check for data without blocking too long
+            import select
+            ready = select.select([self._socket], [], [], 0)
+            if not ready[0]:
+                return None
+                
+            data = self._socket.recv(4096)
+            if not data:
+                self._connected = False
+                return None
+                
+            # Process received messages (might be multiple)
+            # Broker sends: {"type": "PUBLISH", "topic": "commands", "data": "COMMAND_TEXT"}
+            for line in data.split(b"\n"):
+                if not line: continue
+                try:
+                    msg = json.loads(line.decode())
+                    if msg.get("type") == "PUBLISH" and msg.get("topic") == "commands":
+                        return msg.get("data")
+                except:
+                    continue
+        except Exception:
+            pass
+        return None
     
     def _send(self, msg: dict) -> None:
         if self._socket:
@@ -102,6 +137,18 @@ class BrokerPublisher:
             except Exception:
                 pass
     
+    def publish_response(self, response_text: str) -> None:
+        """Publish a command response text to the broker."""
+        if not self._connected:
+            return
+        
+        msg = {
+            "type": "PUBLISH",
+            "topic": "command_responses",
+            "data": response_text
+        }
+        self._send(msg)
+
     def publish(self, real_data: RealtimeData, sim_euler_deg: np.ndarray, 
                 t: float, obc_state: str = "NOMINAL", 
                 gps_lat: Optional[float] = None, gps_lon: Optional[float] = None,
@@ -218,6 +265,14 @@ class SatelliteLinkBase:
     def get_latest(self) -> Optional[RealtimeData]:
         raise NotImplementedError
     
+    def get_responses(self) -> list[str]:
+        """Get any non-telemetry responses from the satellite."""
+        return []
+    
+    def send_command(self, command: str) -> bool:
+        """Send a command string to the satellite."""
+        return False
+    
     @property
     def is_connected(self) -> bool:
         return False
@@ -235,6 +290,7 @@ class GroundStationLink(SatelliteLinkBase):
         self._ser: Optional[serial.Serial] = None
         self._latest_data = RealtimeData()
         self._buffer = b""
+        self._responses = []
 
     def connect(self) -> bool:
         try:
@@ -257,6 +313,19 @@ class GroundStationLink(SatelliteLinkBase):
     def stop(self):
         if self._ser and self._ser.is_open:
             self._ser.close()
+
+    def send_command(self, command: str) -> bool:
+        """Send command to Ground Station serial port."""
+        if self._ser and self._ser.is_open:
+            try:
+                # Add newline as expected by OBC
+                full_cmd = command.strip() + "\n"
+                self._ser.write(full_cmd.encode())
+                print(f"[GS] Command sent: {command}")
+                return True
+            except Exception as e:
+                print(f"[GS] Error sending command: {e}")
+        return False
 
     def _parse_line(self, line: str) -> Optional[RealtimeData]:
         """Parse Ground Station format line (Text, HC12 JSON, or [telemetry])."""
@@ -409,11 +478,21 @@ class GroundStationLink(SatelliteLinkBase):
                     parsed = self._parse_line(line)
                     if parsed:
                         self._latest_data = parsed
-                        
+                elif line.strip():
+                    # Capture unparsed lines as command responses
+                    # Avoid noise like raw [telemetry] if parsing failed
+                    if not line.startswith("[GS]") and not line.startswith("->"):
+                        self._responses.append(line)
         except Exception:
             pass
         
         return self._latest_data if self._latest_data.received else None
+
+    def get_responses(self) -> list[str]:
+        """Get and clear captured responses."""
+        resp = self._responses[:]
+        self._responses = []
+        return resp
 
     @property
     def is_connected(self) -> bool:
@@ -596,6 +675,19 @@ def main():
                 publisher.publish(real_data, sim_euler_deg, t, "NOMINAL", 
                                   gps_lat=gps_lat, gps_lon=gps_lon, use_gps=True)
             
+            # Check for commands from dashboard
+            if publisher:
+                # Receive commands
+                cmd = publisher.get_command()
+                if cmd:
+                    print(f"[RT-HIL] Received command from broker: {cmd}")
+                    sat_link.send_command(cmd)
+                
+                # Publish responses
+                responses = sat_link.get_responses()
+                for resp in responses:
+                    publisher.publish_response(resp)
+
             # Display output
             if t - last_print >= 1.0:
                 if has_real:

@@ -38,6 +38,12 @@
                     <span class="status-text">Connecting...</span>
                 </div>
                 <div class="timestamp" id="lastUpdate">--:--:--</div>
+                <button id="toggleConsoleBtn" class="header-btn console-toggle">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="4 17 12 9 20 17"></polyline>
+                    </svg>
+                    <span>Console</span>
+                </button>
             </div>
         </header>
 
@@ -324,10 +330,51 @@
                     <canvas id="attitudeChart"></canvas>
                 </div>
             </section>
-        </main>
 
-        <!-- Footer -->
-        <footer class="footer">
+            </section>
+        </main>
+    </div>
+
+    <!-- Panel 12: Command Console (Moved to bottom) -->
+    <section class="command-panel collapsed" id="commandPanel">
+        <div class="panel-header console-header">
+            <div class="header-left">
+                <span class="panel-title">Command Console</span>
+                <div class="status-badge">
+                    <span class="status-dot green"></span>
+                    <span>Link Active</span>
+                </div>
+            </div>
+            <button class="minimize-btn" id="minimizeConsoleBtn">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="18 15 12 9 6 15"></polyline>
+                </svg>
+            </button>
+        </div>
+        <div class="panel-body command-body">
+            <div id="commandHistory" class="command-history">
+                <div class="cmd-line system">Waiting for uplink connection...</div>
+            </div>
+            <div class="command-controls">
+                <div class="command-input-container">
+                    <span class="prompt">></span>
+                    <input type="text" id="commandInput" placeholder="Enter command (e.g. HELP, STATUS)..." autocomplete="off">
+                    <button id="sendCommandBtn" class="send-btn">Send</button>
+                </div>
+                <div class="command-shortcuts">
+                    <button onclick="sendCommand('HELP')">HELP</button>
+                    <button onclick="sendCommand('STATUS')">STATUS</button>
+                    <button onclick="sendCommand('POWER_TEST')">POWER</button>
+                    <button onclick="sendCommand('SETTIME')">SET TIME</button>
+                    <button onclick="sendCommand('TLMFMT=JSON')">JSON MODE</button>
+                    <button onclick="sendCommand('REBOOT')">REBOOT</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
             <div class="footer-left">
                 <span class="metric">
                     <span class="metric-label">Packets:</span>
