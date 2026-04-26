@@ -449,11 +449,25 @@ def main():
     logger.info("Starting Telemetry Server on http://0.0.0.0:5000")
     app = create_app()
     
-    if _socketio and FLASK_SOCKETIO_AVAILABLE:
-        _socketio.run(app, host='0.0.0.0', port=5000, debug=True)
-    else:
-        logger.warning("Running without WebSocket support")
-        app.run(host='0.0.0.0', port=5000, debug=True)
+    import signal
+    import sys
+    
+    def signal_handler(sig, frame):
+        logger.info("Interrupt received, shutting down gracefully...")
+        sys.exit(0)
+        
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
+    try:
+        if _socketio and FLASK_SOCKETIO_AVAILABLE:
+            # Using allow_unsafe_werkzeug=True to avoid shutdown warnings in some environments
+            _socketio.run(app, host='0.0.0.0', port=5000, debug=True, allow_unsafe_werkzeug=True)
+        else:
+            logger.warning("Running without WebSocket support")
+            app.run(host='0.0.0.0', port=5000, debug=True)
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == '__main__':
