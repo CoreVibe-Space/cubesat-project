@@ -116,6 +116,7 @@ class TerminalUI:
             self._gps = gps_data
             self._connection_state = connection_state
             self._sim_time = sim_time
+            self._is_simulation = (connection_state == "SIMULATION")
 
     def draw(self):
         """Redraw the entire terminal screen."""
