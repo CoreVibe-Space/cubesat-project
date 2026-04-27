@@ -192,7 +192,7 @@
             <section class="panel gps-panel">
                 <div class="panel-header">
                     <span class="panel-title">GPS Position</span>
-                    <span class="panel-value" id="gpsFix">NO FIX</span>
+                    <span class="gps-source-indicator propagator" id="gpsSourceIndicator">SIM</span>
                 </div>
                 <div class="panel-body">
                     <div class="gps-display">
@@ -221,6 +221,10 @@
                             </div>
                             <div class="sat-row">
                                 <span class="sat-label">FIX</span>
+                                <span class="sat-value" id="gpsFix">NO FIX</span>
+                            </div>
+                            <div class="sat-row">
+                                <span class="sat-label">SOURCE</span>
                                 <span class="sat-value" id="gpsFixType">---</span>
                             </div>
                         </div>
