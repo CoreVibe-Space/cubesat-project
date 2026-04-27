@@ -87,23 +87,34 @@ class TestCircularOrbitInit:
         assert orbit.orbital_radius_km == 6771.0  # 6371 + 400
         
     def test_orbital_period_calculation(self):
-        """Orbital period should be calculated correctly."""
+        """Orbital period should be calculated correctly using Kepler's third law."""
         # Using Kepler's third law: T = 2π√(a³/μ)
         # where a = orbital radius, μ = 398600.4 km³/s²
+        # The formula returns seconds directly
         orbit = CircularOrbit(400.0, 97.0, 0.0, 0.0)
         
-        # NOTE: The current implementation interprets the result as minutes
-        # but Kepler's formula actually returns seconds. This is a known issue.
-        # See: https://github.com/cubesat-project/issues/XXX
-        
-        # Current implementation: result is treated as minutes, then * 60
-        calculated_period_min = 2 * math.pi * math.sqrt(
-            (6771.0 ** 3) / 398600.4
+        # Correct calculation: T = 2π√(a³/μ) in seconds
+        expected_period_sec = 2 * math.pi * math.sqrt(
+            (orbit.orbital_radius_km ** 3) / 398600.4
         )
-        # The code does: orbital_period_sec = orbital_period_min * 60
-        expected_period_sec = calculated_period_min * 60
         
         assert abs(orbit.orbital_period_sec - expected_period_sec) < 1.0
+        # For 400km altitude, period should be ~92.4 minutes = ~5544 seconds
+        assert 5400 < orbit.orbital_period_sec < 5600, f"Period {orbit.orbital_period_sec}s seems wrong"
+        
+    def test_orbital_period_regression_no_60x_multiplication(self):
+        """Regression test: ensure orbital period is not incorrectly multiplied by 60.
+        
+        Bug: The original code calculated period as minutes, then multiplied by 60,
+        resulting in a period 60x too large.
+        """
+        orbit = CircularOrbit(400.0, 97.0, 0.0, 0.0)
+        period_minutes = orbit.orbital_period_sec / 60
+        
+        # LEO satellites at 400km have ~92.4 minute periods
+        assert 90 < period_minutes < 95, f"Period {period_minutes} min is wrong (should be ~92.4 min)"
+        # Ensure we're not accidentally 60x too large
+        assert orbit.orbital_period_sec < 10000, "Period is 60x too large due to bug!"
         
     def test_inclination_conversion(self):
         """Inclination should be converted to radians."""
@@ -489,22 +500,17 @@ class TestOrbitalMechanics:
         # ISS at 408km should have longer period than 200km
         assert iss_orbit.orbital_period_sec > low_orbit.orbital_period_sec
         
-        # Verify the period is in a reasonable range (even with the bug)
-        assert iss_orbit.orbital_period_sec > 300000  # > ~83 hours (bug behavior)
-        assert iss_orbit.orbital_period_sec < 400000  # < ~111 hours
+        # Correct period for ISS (~408km): ~92.5 minutes = ~5550 seconds
+        assert 5400 < iss_orbit.orbital_period_sec < 5600, f"ISS period {iss_orbit.orbital_period_sec}s is wrong"
         
     def test_geostationary_height(self):
-        """Geostationary orbit - verifies current implementation behavior."""
+        """Geostationary orbit should have ~24 hour period."""
         # GEO altitude is approximately 35,786 km
         geo_orbit = CircularOrbit(35786.0, 0.0, 0.0, 0.0)
         
-        # NOTE: Due to the period calculation bug, this is ~5M seconds
-        # instead of ~86164 seconds (24 hours).
-        # This test documents the current behavior.
-        
-        # Period should be very large (bug behavior)
-        assert geo_orbit.orbital_period_sec > 5_000_000  # > ~58 days
-        assert geo_orbit.orbital_period_sec < 6_000_000  # < ~69 days
+        # GEO period should be ~24 hours = 86400 seconds
+        assert 86000 < geo_orbit.orbital_period_sec < 87000, \
+            f"GEO period {geo_orbit.orbital_period_sec}s is wrong, should be ~86400s"
 
 
 if __name__ == "__main__":
