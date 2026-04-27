@@ -56,7 +56,12 @@ class OrbitalPropagator:
             + SimulationConstants.DEFAULT_ALTITUDE_KM
         )
         self.eccentricity = 0.0001
-        self.inclination = 51.6
+        self.inclination = 51.6  # degrees
+        
+        # RAAN (Right Ascension of Ascending Node) - for Argentina pass
+        # Buenos Aires: lat -34.6°, lon -58.4°
+        # RAAN determines the longitude where satellite crosses equator northward
+        self.raan = 235.0  # degrees - adjusted for Argentina pass
         
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
@@ -70,7 +75,7 @@ class OrbitalPropagator:
     def propagate(self, current_time: datetime) -> Dict[str, Any]:
         """
         Calculate orbital state at given time.
-        Uses simplified Keplerian propagation.
+        Uses simplified Keplerian propagation with RAAN for Argentina passes.
         """
         elapsed = (current_time - self.epoch).total_seconds()
         mean_anomaly = (self.mean_motion * elapsed) % (2 * math.pi)
@@ -79,14 +84,22 @@ class OrbitalPropagator:
         true_anomaly = self._true_anomaly_from_eccentric(eccentric_anomaly)
         radius = self._radius_at_eccentric_anomaly(eccentric_anomaly)
         
-        lon = math.degrees(
-            true_anomaly + math.radians(270)
-        ) % 360 - 180
+        # Calculate longitude with RAAN (for Argentina pass)
+        # RAAN defines where the satellite crosses the equator going north
+        # For Buenos Aires (lon -58.4°), we set RAAN to ~235°
+        raan_rad = math.radians(self.raan)
+        true_anomaly_from_node = true_anomaly  # Argument of perigee is 0 in circular orbit
         
+        # Convert to Earth-fixed frame
+        lon_rad = raan_rad + math.pi/2 + true_anomaly_from_node
+        lon = math.degrees(lon_rad) % 360 - 180
+        
+        # Latitude based on inclination and true anomaly
+        inc_rad = math.radians(self.inclination)
         lat = math.degrees(
             math.asin(
                 math.sin(true_anomaly)
-                * math.sin(math.radians(self.inclination))
+                * math.sin(inc_rad)
             )
         )
         
@@ -112,6 +125,7 @@ class OrbitalPropagator:
             "mean_motion": self.mean_motion,
             "eccentricity": self.eccentricity,
             "inclination": self.inclination,
+            "raan": self.raan,
             "semi_major_axis": self.semi_major_axis,
             "b_field": b_field,
             "local_time": local_time,
@@ -395,11 +409,13 @@ class OrbitalSimulator:
             self._propagator.eccentricity = params["eccentricity"]
         if "inclination" in params:
             self._propagator.inclination = params["inclination"]
+        if "raan" in params:
+            self._propagator.raan = params["raan"]
         
         self._propagator.mean_motion = self._propagator._calculate_mean_motion()
         self._propagator.orbital_period = 2 * math.pi / self._propagator.mean_motion
         
-        self.logger.info("Orbital parameters updated")
+        self.logger.info(f"Orbital params: inc={self._propagator.inclination}°, raan={self._propagator.raan}°")
     
     def _update_epoch(self, params: dict) -> None:
         """Update orbital epoch."""

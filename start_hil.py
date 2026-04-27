@@ -14,7 +14,7 @@ import argparse
 # Default Configuration
 DEFAULT_PORT = "/dev/cu.usbserial-11140"
 
-def get_commands(port, use_orbital=False):
+def get_commands(port, use_orbital=False, use_viewer3d=False):
     commands = [
         {
             "name": "BROKER",
@@ -41,7 +41,15 @@ def get_commands(port, use_orbital=False):
             "wait": 2
         })
     
-    # HIL always last
+    # Add 3D visualizer
+    if use_viewer3d:
+        commands.append({
+            "name": "VIEWER3D",
+            "cmd": [sys.executable, "-m", "ground-station.microservices.launcher", "--viewer3d"],
+            "wait": 3
+        })
+    
+    # HIL always last (publishes telemetry to broker that viewer3d consumes)
     commands.append({
         "name": "HIL",
         "cmd": [sys.executable, "ground-station/simulation/cubesat-sim/realtime_hil.py", "--gs", "--port", port, "--publish"],
@@ -69,15 +77,18 @@ def main():
     parser = argparse.ArgumentParser(description="Launch CubeSat HIL Environment")
     parser.add_argument("--port", default=DEFAULT_PORT, help=f"Serial port for HIL (default: {DEFAULT_PORT})")
     parser.add_argument("--orbital", action="store_true", help="Start orbital propagator for GPS fallback")
+    parser.add_argument("--viewer3d", action="store_true", help="Start 3D visualizer (PyVista)")
     args = parser.parse_args()
 
     print("\033[94m" + "="*50)
     print("🚀 Starting CubeSat HIL Environment")
     if args.orbital:
         print("   🛰️ GPS Fallback: Orbital Propagator ACTIVE")
+    if args.viewer3d:
+        print("   🌐 Viewer3D: ACTIVE (subscribe to broker)")
     print("="*50 + "\033[0m")
     
-    commands = get_commands(args.port, use_orbital=args.orbital)
+    commands = get_commands(args.port, use_orbital=args.orbital, use_viewer3d=args.viewer3d)
     
     for entry in commands:
         name = entry["name"]
@@ -99,6 +110,8 @@ def main():
     print("\n\033[92m" + "="*50)
     print("✅ Environment is UP and RUNNING!")
     print("Dashboard: http://localhost:5000")
+    if args.viewer3d:
+        print("Viewer3D: http://localhost:8050")
     print("Press Ctrl+C to stop all services.")
     print("="*50 + "\033[0m\n")
     

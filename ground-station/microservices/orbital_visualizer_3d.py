@@ -31,6 +31,14 @@ class OrbitalVisualizer3D:
     EARTH_RADIUS = 6371.0
     ORBIT_ALTITUDE = 400.0
     
+    # Default orbital params
+    DEFAULT_INC = 51.6
+    DEFAULT_RAAN = 235.0
+    
+    # Ground station location
+    GS_LAT = -34.6
+    GS_LON = -58.4
+    
     EARTH_TEXTURE_URL = "file:///Users/ljm/Documents/Dev/cubesat-project/ground-station/microservices/static/Earth.jpg"
     
     def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555):
@@ -52,6 +60,10 @@ class OrbitalVisualizer3D:
         self._roll = 0.0
         self._pitch = 0.0
         self._yaw = 0.0
+        
+        # Orbital params (will be updated from propagator)
+        self._orbital_inc = self.DEFAULT_INC
+        self._orbital_raan = self.DEFAULT_RAAN
         
         self._sun_vector = (1, 0, 0)
         
@@ -122,6 +134,16 @@ class OrbitalVisualizer3D:
             except Exception:
                 time.sleep(0.1)
     
+    def _send_heartbeat(self) -> None:
+        """Send periodic heartbeats to broker to stay connected."""
+        import time
+        while self._running:
+            try:
+                self._send_message({"type": "HEARTBEAT"})
+                time.sleep(25)  # Send every 25 seconds (broker TTL is 30)
+            except Exception:
+                time.sleep(5)
+    
     def _process_message(self, msg: Dict[str, Any]) -> None:
         topic = msg.get("topic", "")
         
@@ -139,6 +161,14 @@ class OrbitalVisualizer3D:
             self._yaw = math.radians(data.get("yaw", 0.0))
             
             self._sun_vector = self._calculate_sun_vector()
+            
+            # Get orbital parameters for predicted orbit
+            inc = data.get("inclination")
+            raan = data.get("raan")
+            if inc is not None:
+                self._orbital_inc = inc
+            if raan is not None:
+                self._orbital_raan = raan
             
             # Store trail as lat/lon (will be converted to ECEF when rendering)
             self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
@@ -505,11 +535,8 @@ class OrbitalVisualizer3D:
         
         theta_orbit = np.linspace(0, 2 * np.pi, n_orbit_pts)
         
-        lat_center = self._latitude
-        lon_center = self._longitude
-        
-        inc_rad = math.radians(51.6)
-        raan_rad = math.radians(-58.4)
+        inc_rad = math.radians(self._orbital_inc)
+        raan_rad = math.radians(self._orbital_raan)
         
         x_orbit = []
         y_orbit = []
@@ -533,11 +560,20 @@ class OrbitalVisualizer3D:
             z_orbit.append(z_ecef)
         
         fig.add_trace(go.Scatter3d(
-            x=x_orbit, y=y_orbit, z=z_orbit,
+            x=list(x_orbit), y=list(y_orbit), z=list(z_orbit),
             mode='lines',
             line=dict(color='#00ff00', width=2, dash='dash'),
             name='Predicted Orbit',
             hoverinfo='skip'
+        ))
+        
+        # Ground station marker (Buenos Aires) - simple fixed point
+        gs_x, gs_y, gs_z = self._lat_lon_to_ecef(self.GS_LAT, self.GS_LON, 0)
+        fig.add_trace(go.Scatter3d(
+            x=[gs_x], y=[gs_y], z=[gs_z],
+            mode='markers',
+            marker=dict(size=8, color='#ff0000', symbol='diamond'),
+            name='GS: Buenos Aires'
         ))
         
         # Actual CubeSat trail (cyan)
@@ -715,8 +751,13 @@ class OrbitalVisualizer3D:
         
         self._running = True
         
+        # Start receive thread
         receive_thread = threading.Thread(target=self._receive_messages, daemon=True)
         receive_thread.start()
+        
+        # Start heartbeat thread to stay connected to broker
+        heartbeat_thread = threading.Thread(target=self._send_heartbeat, daemon=True)
+        heartbeat_thread.start()
         
         self._dash_app = dash.Dash(__name__)
         self._dash_app.title = "CubeSat HIL - 3D Orbital Tracker"
