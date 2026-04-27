@@ -116,6 +116,60 @@ class TestSimulatedOrbitGetPosition:
         # Either lat or lon should change
         assert lat1 != lat2 or lon1 != lon2
 
+    def test_90_degree_inclination_no_crash(self):
+        """Regression test: 90° inclination should not crash from math.asin domain error.
+        
+        Bug: math.asin() input wasn't clamped to [-1, 1], causing ValueError
+        at exactly 90° inclination due to floating-point precision issues.
+        """
+        orbit = SimulatedOrbit(
+            altitude_km=400.0,
+            inclination_deg=90.0,
+            initial_lat=0.0,
+            initial_lon=0.0
+        )
+        # Should not raise ValueError: math domain error
+        try:
+            for t in [0, 100, 500, 1000, 2000]:
+                lat, lon, alt = orbit.get_position(t)
+                assert isinstance(lat, float), f"Latitude not float at t={t}"
+                assert isinstance(lon, float), f"Longitude not float at t={t}"
+                assert -90 <= lat <= 90, f"Latitude {lat} out of range at t={t}"
+                assert -180 <= lon <= 180, f"Longitude {lon} out of range at t={t}"
+        except ValueError as e:
+            pytest.fail(f"90° inclination caused crash: {e}")
+
+    def test_longitude_calculation_matches_gps_hybrid(self):
+        """Regression test: longitude calculation should use correct formula.
+        
+        Bug: Longitude formula used buggy math.asin(tan * sin / cos) instead of
+        standard formula: raan + argument_of_latitude * cos(inclination)
+        """
+        from gps_hybrid import CircularOrbit
+        
+        alt, inc, lat0, lon0 = 400.0, 97.0, 0.0, 0.0
+        sim_orbit = SimulatedOrbit(
+            altitude_km=alt,
+            inclination_deg=inc,
+            initial_lat=lat0,
+            initial_lon=lon0
+        )
+        circ_orbit = CircularOrbit(
+            altitude_km=alt,
+            inclination_deg=inc,
+            initial_lat=lat0,
+            initial_lon=lon0
+        )
+        
+        # Test multiple time points
+        for t in [0, 500, 1000, 2000]:
+            lat1, lon1, _ = sim_orbit.get_position(t)
+            lat2, lon2, _ = circ_orbit.get_position(t)
+            
+            # With the bug fix, both should use the same correct formula
+            assert abs(lat1 - lat2) < 0.01, f"Latitude mismatch at t={t}: {lat1} vs {lat2}"
+            assert abs(lon1 - lon2) < 0.01, f"Longitude mismatch at t={t}: {lon1} vs {lon2}"
+
 
 class TestGenerateSimulatedTelemetry:
     """Test simulated telemetry generation."""
@@ -352,13 +406,12 @@ class TestSimulatedOrbitPeriod:
         assert high_orbit.orbital_period_sec > low_orbit.orbital_period_sec
         
     def test_period_reasonable_value(self):
-        """Orbital period should be reasonable for LEO."""
+        """Orbital period should be reasonable for LEO (around 90-100 minutes)."""
         orbit = SimulatedOrbit(altitude_km=400.0)
         
-        # LEO period should be around 90-100 minutes (5400-6000 seconds)
-        # But note: current implementation has a bug (see gps_hybrid tests)
-        # This test documents the actual behavior
-        assert orbit.orbital_period_sec > 300000  # > ~83 hours (bug)
+        # LEO period should be around 92.4 minutes = ~5544 seconds
+        assert 5400 < orbit.orbital_period_sec < 6000, \
+            f"LEO period {orbit.orbital_period_sec}s is wrong, should be ~5544s"
 
 
 class TestQuaternionConversion:

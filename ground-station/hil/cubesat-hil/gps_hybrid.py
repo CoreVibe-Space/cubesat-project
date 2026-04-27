@@ -26,10 +26,9 @@ class CircularOrbit:
         self.orbital_radius_km = self.earth_radius_km + altitude_km
         self.inclination_rad = math.radians(inclination_deg)
         
-        self.orbital_period_min = 2 * math.pi * math.sqrt(
+        self.orbital_period_sec = 2 * math.pi * math.sqrt(
             (self.orbital_radius_km ** 3) / 398600.4
         )
-        self.orbital_period_sec = self.orbital_period_min * 60
         
         self.earth_rotation_rate = 360.0 / 86164.0
     

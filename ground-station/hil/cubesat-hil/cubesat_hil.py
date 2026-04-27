@@ -64,10 +64,9 @@ class SimulatedOrbit:
         orbital_radius_km = earth_radius_km + altitude_km
         inclination_rad = math.radians(inclination_deg)
 
-        orbital_period_min = 2 * math.pi * math.sqrt(
+        self.orbital_period_sec = 2 * math.pi * math.sqrt(
             (orbital_radius_km ** 3) / 398600.4
         )
-        self.orbital_period_sec = orbital_period_min * 60
 
         self.earth_rotation_rate = 360.0 / 86164.0
         self._start_time = time.time()
@@ -82,16 +81,11 @@ class SimulatedOrbit:
 
         inclination_rad = math.radians(self.inclination_deg)
 
-        lat = math.degrees(
-            math.asin(
-                math.sin(inclination_rad) * math.sin(argument_of_latitude)
-            )
-        )
+        lat_sin = math.sin(inclination_rad) * math.sin(argument_of_latitude)
+        lat_sin = max(-1.0, min(1.0, lat_sin))  # Clamp to [-1, 1]
+        lat = math.degrees(math.asin(lat_sin))
 
-        lon = math.degrees(raan + math.asin(
-            math.tan(inclination_rad) * math.sin(argument_of_latitude) /
-            math.cos(argument_of_latitude)
-        ))
+        lon = math.degrees(raan + argument_of_latitude * math.cos(inclination_rad))
 
         return lat, lon, self.altitude_km
 
