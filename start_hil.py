@@ -14,11 +14,16 @@ import argparse
 # Default Configuration
 DEFAULT_PORT = "/dev/cu.usbserial-11140"
 
-def get_commands(port):
-    return [
+def get_commands(port, use_orbital=False):
+    commands = [
         {
             "name": "BROKER",
             "cmd": [sys.executable, "-m", "ground-station.microservices.launcher", "--broker"],
+            "wait": 2
+        },
+        {
+            "name": "SERVER",
+            "cmd": [sys.executable, "ground-station/hil/cubesat-hil/telemetrium_server.py"],
             "wait": 2
         },
         {
@@ -26,17 +31,24 @@ def get_commands(port):
             "cmd": [sys.executable, "ground-station/microservices/telemetry_bridge.py"],
             "wait": 1
         },
-        {
-            "name": "HIL",
-            "cmd": [sys.executable, "ground-station/simulation/cubesat-sim/realtime_hil.py", "--gs", "--port", port, "--publish"],
-            "wait": 1
-        },
-        {
-            "name": "SERVER",
-            "cmd": [sys.executable, "ground-station/hil/cubesat-hil/telemetrium_server.py"],
-            "wait": 0
-        }
     ]
+    
+    # Add orbital propagator for GPS fallback
+    if use_orbital:
+        commands.append({
+            "name": "ORBITAL",
+            "cmd": [sys.executable, "-m", "ground-station.microservices.launcher", "--orbital"],
+            "wait": 2
+        })
+    
+    # HIL always last
+    commands.append({
+        "name": "HIL",
+        "cmd": [sys.executable, "ground-station/simulation/cubesat-sim/realtime_hil.py", "--gs", "--port", port, "--publish"],
+        "wait": 1
+    })
+    
+    return commands
 
 processes = []
 
@@ -56,13 +68,16 @@ signal.signal(signal.SIGINT, signal_handler)
 def main():
     parser = argparse.ArgumentParser(description="Launch CubeSat HIL Environment")
     parser.add_argument("--port", default=DEFAULT_PORT, help=f"Serial port for HIL (default: {DEFAULT_PORT})")
+    parser.add_argument("--orbital", action="store_true", help="Start orbital propagator for GPS fallback")
     args = parser.parse_args()
 
     print("\033[94m" + "="*50)
     print("🚀 Starting CubeSat HIL Environment")
+    if args.orbital:
+        print("   🛰️ GPS Fallback: Orbital Propagator ACTIVE")
     print("="*50 + "\033[0m")
     
-    commands = get_commands(args.port)
+    commands = get_commands(args.port, use_orbital=args.orbital)
     
     for entry in commands:
         name = entry["name"]
