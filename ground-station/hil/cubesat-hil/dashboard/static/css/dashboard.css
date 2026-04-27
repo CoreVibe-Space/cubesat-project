@@ -677,6 +677,31 @@ body {
     font-weight: 500;
 }
 
+/* GPS source indicator */
+.gps-source-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.gps-source-indicator.obc {
+    background: var(--status-green-glow);
+    color: var(--status-green);
+    border: 1px solid var(--status-green);
+}
+
+.gps-source-indicator.propagator {
+    background: var(--status-yellow-glow);
+    color: var(--status-yellow);
+    border: 1px solid var(--status-yellow);
+}
+
 /* Sun Sensors Panel */
 .sun-panel {
     grid-column: 2;

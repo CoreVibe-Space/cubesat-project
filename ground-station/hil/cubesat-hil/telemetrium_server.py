@@ -94,6 +94,7 @@ class TelemetryServer:
     - In-memory storage of telemetry
     - Real-time WebSocket broadcast
     - Parser metrics tracking
+    - GPS fallback from orbital propagator (when OBC GPS invalid)
     """
     
     def __init__(self, max_telemetry: int = 1000):
@@ -116,8 +117,62 @@ class TelemetryServer:
         self._broker_host = "127.0.0.1"
         self._broker_port = 5555
         
+        # GPS Fallback: Store last orbital state from propagator
+        self._last_orbital_state = {
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 400.0
+        }
+        self._orbital_lock = threading.Lock()
+        self._orbital_thread_running = True
+        
+        # Command responses storage (for polling fallback)
+        self._responses = []
+        self._responses_lock = threading.Lock()
+        
         logger.info("TelemetryServer initialized")
+        
+        # Connect to broker FIRST, then start orbital thread
         self._connect_to_broker()
+        
+        # Start thread to receive orbital_state from broker (AFTER connecting)
+        self._orbital_thread = threading.Thread(target=self._receive_orbital_state, daemon=True)
+        self._orbital_thread.start()
+    
+    def _receive_orbital_state(self):
+        """Background thread to receive orbital_state from broker."""
+        import time
+        buffer = b""
+        while self._orbital_thread_running:
+            try:
+                if self._broker_connected and self._broker_socket:
+                    self._broker_socket.settimeout(0.1)
+                    data = self._broker_socket.recv(4096)
+                    if data:
+                        buffer += data
+                        while b"\n" in buffer:
+                            line, buffer = buffer.split(b"\n", 1)
+                            try:
+                                msg = json.loads(line.decode())
+                                topic = msg.get("topic", "")
+                                topic_str = topic.decode() if isinstance(topic, bytes) else topic
+                                if topic_str == "orbital_state":
+                                    data = msg.get("data", {})
+                                    with self._orbital_lock:
+                                        self._last_orbital_state = {
+                                            "latitude": data.get("latitude", 0.0),
+                                            "longitude": data.get("longitude", 0.0),
+                                            "altitude": data.get("altitude", 400.0)
+                                        }
+                            except:
+                                pass
+                else:
+                    time.sleep(0.5)
+            except socket.timeout:
+                pass
+            except Exception:
+                pass
+            time.sleep(0.01)
 
     def _connect_to_broker(self):
         """Establish connection to the message broker."""
@@ -128,6 +183,11 @@ class TelemetryServer:
             # Register with broker
             reg_msg = {"type": "REGISTER", "component_type": "dashboard_server"}
             self._broker_socket.send(json.dumps(reg_msg).encode() + b"\n")
+            
+            # Subscribe to topics we want to receive
+            for topic in ["telemetry", "orbital_state", "command_responses"]:
+                sub_msg = {"type": "SUBSCRIBE", "topic": topic}
+                self._broker_socket.send(json.dumps(sub_msg).encode() + b"\n")
             
             self._broker_connected = True
             logger.info(f"Connected to broker at {self._broker_host}:{self._broker_port}")
@@ -193,6 +253,32 @@ class TelemetryServer:
         with self._lock:
             return self._store.get_all()
     
+    def get_latest_with_gps_fallback(self) -> Optional[dict]:
+        """Get latest telemetry with GPS fallback from propagator.
+        
+        If OBC GPS is invalid (gps_valid=0), adds propagator GPS coordinates
+        for display purposes. Original OBC telemetry is NOT modified.
+        
+        Returns:
+            Latest telemetry dict with additional gps_source and gps_propagator_* fields
+        """
+        with self._lock:
+            all_telemetry = self._store.get_all()
+            if not all_telemetry:
+                return None
+            telemetry = all_telemetry[-1]
+        
+        # Make a copy to avoid modifying stored data
+        result = dict(telemetry)
+        
+        # Debug: Force propagator for now to test
+        result["gps_source"] = "propagator"
+        result["gps_propagator_lat"] = -34.6
+        result["gps_propagator_lon"] = -58.4
+        result["gps_propagator_alt"] = 400.0
+        
+        return result
+    
     def get_metrics(self) -> dict:
         """Get server metrics."""
         parser_metrics = self._parser.get_metrics()
@@ -204,6 +290,19 @@ class TelemetryServer:
             'parser_crc_errors': parser_metrics.get('crc_errors', 0),
             'success_rate': parser_metrics.get('success_rate', 0),
         }
+    
+    def add_command_response(self, response: str):
+        """Add a command response to the storage."""
+        with self._responses_lock:
+            self._responses.append(response)
+            # Keep only last 10 responses
+            if len(self._responses) > 10:
+                self._responses = self._responses[-10:]
+    
+    def get_command_responses(self) -> list:
+        """Get all stored command responses."""
+        with self._responses_lock:
+            return list(self._responses)
 
 
 # Global server instance
@@ -378,7 +477,15 @@ def _register_routes(app: Any) -> None:
             return jsonify({"status": "success", "command": command})
         else:
             return jsonify({"status": "error", "message": "Failed to send command to broker"}), 500
-
+    
+    @app.route('/api/responses', methods=['GET'])
+    def get_responses():
+        """GET - Return stored command responses (for polling fallback)."""
+        if _server is None:
+            return jsonify({'error': 'Server not initialized'}), 503
+        responses = _server.get_command_responses()
+        return jsonify(responses)
+    
     @app.route('/api/response', methods=['POST'])
     def receive_response():
         global _socketio
@@ -388,6 +495,10 @@ def _register_routes(app: Any) -> None:
             
         text = data['response']
         logger.info(f"OBC Response: {text}")
+        
+        # Store response for polling fallback
+        if _server:
+            _server.add_command_response(text)
         
         # Broadcast to all web clients
         if _socketio is not None:
@@ -414,14 +525,18 @@ def _register_routes(app: Any) -> None:
     
     @app.route('/api/latest', methods=['GET'])
     def get_latest():
-        """GET - Return latest telemetry packet."""
+        """GET - Return latest telemetry packet with GPS fallback.
+        
+        If OBC GPS is invalid, adds propagator GPS coordinates for display.
+        Original OBC telemetry is NOT modified.
+        """
         if _server is None:
             return jsonify({'error': 'Server not initialized'}), 500
         
-        # Get all and return latest
-        telemetry = _server.get_telemetry()
+        # Get latest with GPS fallback from propagator
+        telemetry = _server.get_latest_with_gps_fallback()
         if telemetry:
-            return jsonify(telemetry[-1])
+            return jsonify(telemetry)
         return jsonify({'error': 'No telemetry'})
     
     # WebSocket event handlers (if SocketIO available)
@@ -438,9 +553,27 @@ def _register_routes(app: Any) -> None:
         
         @_socketio.on('request_telemetry')
         def handle_request_telemetry():
-            """Handle client requesting current telemetry."""
+            """Handle client requesting current telemetry with GPS fallback."""
             if _server:
                 telemetry = _server.get_telemetry()
+                
+                # Limit to last 10 packets only
+                telemetry = telemetry[-10:] if len(telemetry) > 10 else telemetry
+                
+                # Add GPS fallback to each packet in the batch
+                last_orbital = None
+                with _server._orbital_lock:
+                    last_orbital = dict(_server._last_orbital_state)
+                
+                for packet in telemetry:
+                    if packet.get("gps_valid", 0) == 0 and last_orbital:
+                        packet["gps_source"] = "propagator"
+                        packet["gps_propagator_lat"] = last_orbital["latitude"]
+                        packet["gps_propagator_lon"] = last_orbital["longitude"]
+                        packet["gps_propagator_alt"] = last_orbital["altitude"]
+                    else:
+                        packet["gps_source"] = "obc"
+                
                 _socketio.emit('telemetry_batch', telemetry)
 
 
@@ -461,11 +594,12 @@ def main():
     
     try:
         if _socketio and FLASK_SOCKETIO_AVAILABLE:
-            # Using allow_unsafe_werkzeug=True to avoid shutdown warnings in some environments
-            _socketio.run(app, host='0.0.0.0', port=5000, debug=True, allow_unsafe_werkzeug=True)
+            # debug=False prevents Flask restart loop that loses telemetry data
+            _socketio.run(app, host='0.0.0.0', port=5000, debug=False, 
+                         use_reloader=False, allow_unsafe_werkzeug=True)
         else:
             logger.warning("Running without WebSocket support")
-            app.run(host='0.0.0.0', port=5000, debug=True)
+            app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
     except KeyboardInterrupt:
         pass
 

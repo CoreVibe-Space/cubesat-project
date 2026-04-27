@@ -22,7 +22,7 @@
     // Configuration
     // ========================================
     const CONFIG = {
-        pollingInterval: 2000,        // Fallback polling interval (ms)
+        pollingInterval: 1000,        // Fallback polling interval (ms) - 1 second
         reconnectInterval: 5000,      // Reconnection attempt interval (ms)
         maxLogEntries: 50,            // Max log entries to display
         maxHistoryPoints: 50,        // Max points in chart history
@@ -48,6 +48,7 @@
         useWebSocket: false,
         pollingTimer: null,
         lastTelemetry: null,
+        lastResponse: null,        // Track last command response
         packetsReceived: 0,
         packetsValid: 0,
         packetsErrors: 0,
@@ -401,6 +402,7 @@
         hdop: document.getElementById('hdop'),
         gpsFix: document.getElementById('gpsFix'),
         gpsFixType: document.getElementById('gpsFixType'),
+        gpsSourceIndicator: document.getElementById('gpsSourceIndicator'),
         
         sunIntensity: document.getElementById('sunIntensity'),
         sunAngle: document.getElementById('sunAngle'),
@@ -438,94 +440,43 @@
         }
     }
 
-    function initWebSocket() {
-        // Try SocketIO first
-        if (typeof io !== 'undefined') {
-            try {
-                state.socketIO = io('/', {
-                    transports: ['websocket', 'polling'],
-                    reconnection: true,
-                    reconnectionDelay: CONFIG.reconnectInterval,
-                });
-
-                state.socketIO.on('connect', () => {
-                    console.log('[Dashboard] SocketIO connected');
-                    updateConnectionStatus('connected');
-                    state.useWebSocket = true;
-                    
-                    // Request initial telemetry batch
-                    state.socketIO.emit('request_telemetry');
-                });
-
-                state.socketIO.on('disconnect', () => {
-                    console.log('[Dashboard] SocketIO disconnected');
-                    updateConnectionStatus('disconnected');
-                    state.useWebSocket = false;
-                    startPollingFallback();
-                });
-
-                state.socketIO.on('connect_error', (error) => {
-                    console.warn('[Dashboard] SocketIO connection error:', error.message);
-                    state.useWebSocket = false;
-                    state.socketIO.disconnect();
-                    startPollingFallback();
-                });
-
-                state.socketIO.on('telemetry', (data) => {
-                    processTelemetry(data);
-                });
-
-                state.socketIO.on('telemetry_batch', (data) => {
-                    console.log('[Dashboard] Received telemetry batch:', data.length);
-                    data.forEach(processTelemetry);
-                });
-
-                state.socketIO.on('command_response', (data) => {
-                    console.log('[Dashboard] Received command response:', data);
-                    if (data && data.text) {
-                        addToCommandHistory(data.text, 'received');
-                    }
-                });
-
-                return;
-            } catch (e) {
-                console.warn('[Dashboard] SocketIO connection failed:', e);
-            }
-        }
-        
-        // Fallback to polling
-        console.log('[Dashboard] Falling back to HTTP polling');
+function initWebSocket() {
+        // Use polling instead of WebSocket for stability
+        // WebSocket was disconnecting frequently
         startPollingFallback();
     }
 
     function startPollingFallback() {
         if (state.pollingTimer) return;
         
+        console.log('[Dashboard] Starting polling fallback');
         updateConnectionStatus('connecting');
         
+        // Poll for telemetry and command responses
         state.pollingTimer = setInterval(async () => {
             try {
-                const response = await fetch('/api/telemetry');
+                // Poll for latest telemetry
+                const response = await fetch('/api/latest');
                 if (response.ok) {
                     const data = await response.json();
                     
                     if (!state.connected) {
                         updateConnectionStatus('connected');
-                        // Clear old entries
-                        elements.logContainer.innerHTML = '';
                     }
                     
-                    // Process the latest entry
-                    if (data.length > 0) {
-                        const latest = data[data.length - 1];
-                        processTelemetry(latest);
-                        
-                        // Add missing entries to log
-                        const existingCount = elements.logContainer.children.length;
-                        for (let i = Math.max(0, data.length - CONFIG.maxLogEntries - 1); i < data.length - 1; i++) {
-                            if (existingCount < CONFIG.maxLogEntries) {
-                                addLogEntry(data[i], false);
-                            }
+                    // Process single latest packet with GPS fallback
+                    processTelemetry(data);
+                }
+                
+                // Poll for command responses
+                const respResponse = await fetch('/api/responses');
+                if (respResponse.ok) {
+                    const responses = await respResponse.json();
+                    if (Array.isArray(responses) && responses.length > 0) {
+                        const lastResponse = responses[responses.length - 1];
+                        if (lastResponse !== state.lastResponse) {
+                            state.lastResponse = lastResponse;
+                            addToCommandHistory(lastResponse, 'received');
                         }
                     }
                 }
@@ -745,23 +696,44 @@
     }
 
     function updateGPS(telemetry) {
-        const lat = telemetry.latitude ?? telemetry.gps_lat ?? 0;
-        const lon = telemetry.longitude ?? telemetry.gps_lon ?? 0;
-        const alt = telemetry.altitude ?? telemetry.gps_alt ?? 0;
+        // Check GPS source: "obc" = real hardware GPS, "propagator" = simulated fallback
+        const gpsSource = telemetry.gps_source ?? telemetry.gs ?? 'obc';
+        
+        // Get GPS coordinates - use OBC GPS if valid, otherwise use propagator fallback
+        let lat, lon, alt;
+        if (gpsSource === 'propagator') {
+            // Use propagator GPS for display when OBC GPS invalid
+            lat = telemetry.gps_propagator_lat ?? telemetry.gp?.[0] ?? telemetry.latitude ?? telemetry.gps_lat ?? 0;
+            lon = telemetry.gps_propagator_lon ?? telemetry.gp?.[1] ?? telemetry.longitude ?? telemetry.gps_lon ?? 0;
+            alt = telemetry.gps_propagator_alt ?? telemetry.gp?.[2] ?? telemetry.altitude ?? telemetry.gps_alt ?? 0;
+        } else {
+            // Use real OBC GPS (primary)
+            lat = telemetry.latitude ?? telemetry.gps_lat ?? 0;
+            lon = telemetry.longitude ?? telemetry.gps_lon ?? 0;
+            alt = telemetry.altitude ?? telemetry.gps_alt ?? 0;
+        }
+        
         const sats = telemetry.sat_count ?? telemetry.satellites ?? 0;
         const hdop = telemetry.hdop ?? 0;
         const fix = telemetry.gps_fix ?? telemetry.gps_valid ?? 0;
 
         const fixTypes = ['NO FIX', '2D FIX', '3D FIX'];
         const fixStr = fixTypes[fix] || 'NO FIX';
+        const simIndicator = gpsSource === 'propagator' ? ' [SIM]' : '';
 
         elements.latitude.textContent = formatCoord(lat, true);
         elements.longitude.textContent = formatCoord(lon, false);
         elements.altitude.textContent = `${formatNumber(alt, 0)} m`;
         elements.satCount.textContent = sats;
         elements.hdop.textContent = hdop > 0 ? formatNumber(hdop, 1) : '--';
-        elements.gpsFix.textContent = fixStr;
-        elements.gpsFixType.textContent = fixStr;
+        elements.gpsFix.textContent = fixStr + simIndicator;
+        elements.gpsFixType.textContent = fixStr + simIndicator;
+        
+        // Update GPS source indicator
+        if (elements.gpsSourceIndicator) {
+            elements.gpsSourceIndicator.className = 'gps-source-indicator ' + gpsSource;
+            elements.gpsSourceIndicator.textContent = gpsSource === 'propagator' ? 'SIM' : 'OBC';
+        }
     }
 
     function updateSunSensors(telemetry) {
