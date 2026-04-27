@@ -398,9 +398,9 @@ class GroundStationLink(SatelliteLinkBase):
                     data.timestamp_ms = int(time.time() * 1000)  # ms from boot as fallback
                 
                 data.attitude_rad = np.array([
-                    float(roll_match.group(1)),
-                    float(pitch_match.group(1)),
-                    float(yaw_match.group(1))
+                    float(roll_match.group(1)) * np.pi / 180.0,   # Degrees to radians
+                    float(pitch_match.group(1)) * np.pi / 180.0,  # Degrees to radians
+                    float(yaw_match.group(1)) * np.pi / 180.0      # Degrees to radians
                 ])
                 data.rates_rad_s = np.array([0.0, 0.0, 0.0])
                 
