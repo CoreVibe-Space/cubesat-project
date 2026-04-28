@@ -26,7 +26,7 @@
         reconnectInterval: 5000,      // Reconnection attempt interval (ms)
         maxLogEntries: 50,            // Max log entries to display
         maxHistoryPoints: 50,        // Max points in chart history
-        attitudeScale: 50,           // Attitude visualization scale
+        attitudeScale: 75,           // Attitude visualization scale (balanced: visible for ±3° changes, doesn't overflow)
         
         // Alert Thresholds
         alertTempWarningHigh: 30,     // °C
@@ -260,17 +260,17 @@
                 labels: [],
                 datasets: [
                     {
-                        label: 'Pitch',
+                        label: 'Roll',
                         data: [],
-                        borderColor: '#ff5252',
+                        borderColor: '#00e676',
                         tension: 0.3,
                         pointRadius: 2,
                         borderWidth: 1.5,
                     },
                     {
-                        label: 'Roll',
+                        label: 'Pitch',
                         data: [],
-                        borderColor: '#00e676',
+                        borderColor: '#ff5252',
                         tension: 0.3,
                         pointRadius: 2,
                         borderWidth: 1.5,
@@ -330,16 +330,16 @@
         const pitch = telemetry.pitch ?? telemetry.attitude_pitch ?? 0;
         const roll = telemetry.roll ?? telemetry.attitude_roll ?? 0;
         const yaw = telemetry.yaw ?? telemetry.attitude_yaw ?? 0;
-        addToHistory('pitch', pitch, timeStr);
         addToHistory('roll', roll, timeStr);
+        addToHistory('pitch', pitch, timeStr);
         addToHistory('yaw', yaw, timeStr);
         state.charts.attitude.data.labels = [...state.history.timestamps];
-        state.charts.attitude.data.datasets[0].data = [...state.history.pitch];
-        state.charts.attitude.data.datasets[1].data = [...state.history.roll];
+        state.charts.attitude.data.datasets[0].data = [...state.history.roll];
+        state.charts.attitude.data.datasets[1].data = [...state.history.pitch];
         state.charts.attitude.data.datasets[2].data = [...state.history.yaw];
         state.charts.attitude.update('none');
         document.getElementById('attitudeChartValue').textContent = 
-            `${formatNumber(pitch, 0)}°/${formatNumber(roll, 0)}°/${formatNumber(yaw, 0)}°`;
+            `${formatNumber(roll, 1)}°/${formatNumber(pitch, 1)}°/${formatNumber(yaw, 1)}°`;
     }
 
     function addToHistory(key, value, timeStr) {
@@ -573,10 +573,10 @@ function initWebSocket() {
         // Store for 3D visualization
         state.attitude = { pitch, roll, yaw };
 
-        // Update text values
-        elements.attitudeValue.textContent = `${formatNumber(pitch, 0)}°/${formatNumber(roll, 0)}°/${formatNumber(yaw, 0)}°`;
-        elements.pitchValue.textContent = `${formatNumber(pitch, 1)}°`;
+        // Update text values (order: Roll, Pitch, Yaw)
+        elements.attitudeValue.textContent = `${formatNumber(roll, 1)}°/${formatNumber(pitch, 1)}°/${formatNumber(yaw, 1)}°`;
         elements.rollValue.textContent = `${formatNumber(roll, 1)}°`;
+        elements.pitchValue.textContent = `${formatNumber(pitch, 1)}°`;
         elements.yawValue.textContent = `${formatNumber(yaw, 1)}°`;
 
         // Draw 3D indicator
@@ -590,65 +590,154 @@ function initWebSocket() {
         const height = canvas.height;
         const centerX = width / 2;
         const centerY = height / 2;
-
+        const radius = Math.min(width, height) * 0.45;
+        
         // Clear canvas
         ctx.clearRect(0, 0, width, height);
-
+        
         // Convert angles to radians
         const pitchRad = (state.attitude.pitch * Math.PI) / 180;
         const rollRad = (state.attitude.roll * Math.PI) / 180;
         const yawRad = (state.attitude.yaw * Math.PI) / 180;
-
-        const scale = CONFIG.attitudeScale;
-
-        // Draw coordinate axes
-        ctx.lineWidth = 2;
         
-        // X axis (red)
+        // ========================================
+        // 3D Rotation Matrix (Body to World)
+        // ========================================
+        // Full rotation matrix R = Rz(yaw) * Ry(pitch) * Rx(roll)
+        const cosY = Math.cos(yawRad);
+        const sinY = Math.sin(yawRad);
+        const cosP = Math.cos(pitchRad);
+        const sinP = Math.sin(pitchRad);
+        const cosR = Math.cos(rollRad);
+        const sinR = Math.sin(rollRad);
+        
+        const r11 = cosY * cosP;
+        const r12 = cosY * sinP * sinR - sinY * cosR;
+        const r13 = cosY * sinP * cosR + sinY * sinR;
+        
+        const r21 = sinY * cosP;
+        const r22 = sinY * sinP * sinR + cosY * cosR;
+        const r23 = sinY * sinP * cosR - cosY * sinR;
+        
+        const r31 = -sinP;
+        const r32 = cosP * sinR;
+        const r33 = cosP * cosR;
+        
+        // ========================================
+        // DRAW 3D CUBE (Satellite) - ISOMETRIC VIEW
+        // ========================================
+        // We draw a proper 3D cube that rotates in 3D
+        // Using isometric projection for better 3D perception
+        
+        const cubeSize = radius * 0.3;
+        
+        // Define cube vertices (before rotation)
+        const vertices = [
+            { x: -1, y: -1, z: -1 },  // 0: back-bottom-left
+            { x:  1, y: -1, z: -1 },  // 1: back-bottom-right
+            { x:  1, y:  1, z: -1 },  // 2: back-top-right
+            { x: -1, y:  1, z: -1 },  // 3: back-top-left
+            { x: -1, y: -1, z:  1 },  // 4: front-bottom-left
+            { x:  1, y: -1, z:  1 },  // 5: front-bottom-right
+            { x:  1, y:  1, z:  1 },  // 6: front-top-right
+            { x: -1, y:  1, z:  1 },  // 7: front-top-left
+        ];
+        
+        // Apply rotation matrix to each vertex
+        const rotated = vertices.map(v => {
+            return {
+                x: r11 * v.x + r12 * v.y + r13 * v.z,
+                y: r21 * v.x + r22 * v.y + r23 * v.z,
+                z: r31 * v.x + r32 * v.y + r33 * v.z,
+            };
+        });
+        
+        // Isometric projection: (x, y, z) → (x - z, y - z/2) scaled
+        const isoScale = cubeSize * 0.5;
+        const projected = rotated.map(v => {
+            return {
+                x: centerX + (v.x - v.z) * isoScale,
+                y: centerY + (v.y - v.z * 0.5) * isoScale,
+            };
+        });
+        
+        // Define cube faces (each face is 4 vertices)
+        const faces = [
+            { verts: [0, 1, 2, 3], color: 'rgba(0, 212, 255, 0.3)' },    // Back (Z-)
+            { verts: [4, 5, 6, 7], color: 'rgba(0, 212, 255, 0.6)' },    // Front (Z+) - brightest
+            { verts: [0, 4, 5, 1], color: 'rgba(0, 150, 200, 0.4)' },    // Bottom (Y-)
+            { verts: [2, 3, 7, 6], color: 'rgba(0, 150, 200, 0.4)' },    // Top (Y+)
+            { verts: [0, 3, 7, 4], color: 'rgba(0, 100, 180, 0.4)' },    // Left (X-)
+            { verts: [1, 5, 6, 2], color: 'rgba(0, 100, 180, 0.4)' },    // Right (X+)
+        ];
+        
+        // Draw cube faces (painter's algorithm: back to front based on z)
+        const sortedFaces = faces.map((face, i) => {
+            const avgZ = face.verts.reduce((sum, idx) => sum + rotated[idx].z, 0) / 4;
+            return Object.assign({}, face, { avgZ: avgZ, index: i });
+        }).sort((a, b) => a.avgZ - b.avgZ);  // Back faces first
+        
+        sortedFaces.forEach(face => {
+            ctx.fillStyle = face.color;
+            ctx.strokeStyle = '#00d4ff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(projected[face.verts[0]].x, projected[face.verts[0]].y);
+            ctx.lineTo(projected[face.verts[1]].x, projected[face.verts[1]].y);
+            ctx.lineTo(projected[face.verts[2]].x, projected[face.verts[2]].y);
+            ctx.lineTo(projected[face.verts[3]].x, projected[face.verts[3]].y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        });
+        
+        // ========================================
+        // DRAW AXES (from center, outside the cube)
+        // ========================================
+        const axisLength = radius * 0.7;
+        
+        // X axis (red, forward) - the axis that points forward
+        const xAxisEnd = {
+            x: centerX + r11 * axisLength,
+            y: centerY - r21 * axisLength,  // Invert Y for screen
+        };
         ctx.strokeStyle = '#ff5252';
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
-        ctx.lineTo(centerX + scale * Math.cos(yawRad), centerY + scale * Math.sin(yawRad));
+        ctx.lineTo(xAxisEnd.x, xAxisEnd.y);
         ctx.stroke();
         
-        // Y axis (green)
+        // Y axis (green, left)
+        const yAxisEnd = {
+            x: centerX + r12 * axisLength,
+            y: centerY - r22 * axisLength,
+        };
         ctx.strokeStyle = '#00e676';
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
-        ctx.lineTo(centerX + scale * Math.cos(yawRad + 2 * Math.PI / 3), 
-                  centerY + scale * Math.sin(yawRad + 2 * Math.PI / 3));
+        ctx.lineTo(yAxisEnd.x, yAxisEnd.y);
         ctx.stroke();
         
-        // Z axis (blue)
+        // Z axis (blue, up)
+        const zAxisEnd = {
+            x: centerX + r13 * axisLength,
+            y: centerY - r23 * axisLength,
+        };
         ctx.strokeStyle = '#00d4ff';
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
-        ctx.lineTo(centerX + scale * Math.cos(yawRad + 4 * Math.PI / 3), 
-                  centerY + scale * Math.sin(yawRad + 4 * Math.PI / 3));
+        ctx.lineTo(zAxisEnd.x, zAxisEnd.y);
         ctx.stroke();
-
-        // Draw reference circle
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(centerX, centerY, scale * 0.7, 0, 2 * Math.PI);
-        ctx.stroke();
-
-        // Draw satellite body representation
-        const size = 12;
-        ctx.save();
-        ctx.translate(centerX, centerY);
-        ctx.rotate(rollRad);
         
-        ctx.strokeStyle = '#00d4ff';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(-size/2, -size/2, size, size);
-        
-        // Solar panels
-        ctx.strokeRect(-size * 2, -size/3, size, size * 0.66);
-        ctx.strokeRect(size, -size/3, size, size * 0.66);
-        
-        ctx.restore();
+        // Draw axis labels at the tips
+        ctx.font = 'bold 12px Outfit, sans-serif';
+        ctx.fillStyle = '#ff5252';
+        ctx.fillText('X', xAxisEnd.x + 5, xAxisEnd.y);
+        ctx.fillStyle = '#00e676';
+        ctx.fillText('Y', yAxisEnd.x + 5, yAxisEnd.y);
+        ctx.fillStyle = '#00d4ff';
+        ctx.fillText('Z', zAxisEnd.x + 5, zAxisEnd.y);
     }
 
     function updateTemperature(telemetry) {
