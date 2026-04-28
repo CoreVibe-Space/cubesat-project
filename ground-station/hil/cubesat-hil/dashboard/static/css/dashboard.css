@@ -1512,66 +1512,90 @@ body {
     margin-right: 8px;
 }
 
-.clear-btn:hover {
-    background: rgba(239, 68, 68, 0.3);
-    border-color: #ef4444;
+/* ========================================
+   Command Console Header - Clean Layout
+   ======================================== */
+
+/* Desktop: Flex with space-between */
+.command-panel .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
 }
 
-.header-right {
+.command-panel .header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.command-panel .status-badge {
+    margin: 0 auto; /* This pushes it to the exact center */
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.command-panel .header-right {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-/* Responsive adjustments */
+/* Responsive: Tablet (768px) - Keep single line */
 @media (max-width: 768px) {
     .command-panel .panel-header {
-        flex-wrap: wrap;
+        flex-wrap: nowrap; /* Force single line */
         padding: 8px 12px;
+        gap: 8px;
     }
     
     .command-panel .header-left {
-        flex: 1;
-        min-width: 0; /* Allow shrinking */
+        flex-shrink: 1;
+        min-width: 0;
+    }
+    
+    .command-panel .panel-title {
+        font-size: 0.85rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    
+    .command-panel .status-badge {
+        flex-shrink: 0;
+        font-size: 0.75rem;
+        white-space: nowrap;
     }
     
     .command-panel .header-right {
-        gap: 4px;
+        flex-shrink: 0;
     }
     
     .clear-btn {
         padding: 3px 8px;
         font-size: 0.7rem;
     }
-    
-    .command-shortcuts {
-        display: flex;
-        flex-wrap: wrap;
+}
+
+/* Responsive: Mobile (480px) - Allow wrap if really needed */
+@media (max-width: 480px) {
+    .command-panel .panel-header {
+        flex-wrap: wrap; /* Allow wrap only on very small screens */
+        justify-content: flex-start;
         gap: 4px;
     }
     
-    .command-shortcuts button {
-        padding: 4px 8px;
-        font-size: 0.7rem;
+    .command-panel .status-badge {
+        order: 1;
+        margin-left: auto;
     }
     
-    .cmd-line {
-        font-size: 0.85rem;
-        word-break: break-all;
-    }
-    
-    .cmd-time {
-        font-size: 0.75em;
-    }
-}
-
-@media (max-width: 480px) {
-    .command-panel .panel-title {
-        font-size: 0.9rem;
-    }
-    
-    .status-badge {
-        font-size: 0.75rem;
+    .command-panel .header-right {
+        order: 2;
+        flex-basis: 100%;
+        justify-content: flex-end;
     }
     
     .command-input-container {
@@ -1580,7 +1604,7 @@ body {
     }
     
     .command-input-container .prompt {
-        display: none; /* Hide prompt on very small screens */
+        display: none;
     }
     
     #commandInput {

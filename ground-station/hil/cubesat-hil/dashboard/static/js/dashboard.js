@@ -1041,14 +1041,40 @@ function initWebSocket() {
         // Clear console button
         const clearBtn = document.getElementById('clearConsoleBtn');
         if (clearBtn) {
-            clearBtn.addEventListener('click', (e) => {
+            clearBtn.addEventListener('click', async (e) => {
                 e.stopPropagation(); // Prevent triggering header click (minimize)
+                
+                // Stop polling to prevent race conditions
+                stopPollingFallback();
+                
+                try {
+                    // Clear server-side responses
+                    const delResp = await fetch('/api/responses', { method: 'DELETE' });
+                    if (delResp.ok) {
+                        console.log('[Dashboard] Server responses cleared');
+                    }
+                } catch (err) {
+                    console.error('Failed to clear server responses:', err);
+                }
+                
+                // Clear local display
                 const history = document.getElementById('commandHistory');
                 if (history) {
                     history.innerHTML = '';
-                    state.lastResponseIndex = 0; // Reset index so we don't miss responses
-                    addToCommandHistory('Console cleared.', 'system');
                 }
+                
+                // Reset all tracking variables
+                state.lastResponseIndex = 0;
+                state.lastResponse = null;
+                lastReceivedText = null;
+                
+                // Add system message
+                addToCommandHistory('Console cleared.', 'system');
+                
+                // Restart polling after a brief delay
+                setTimeout(() => {
+                    startPollingFallback();
+                }, 500);
             });
         }
         
