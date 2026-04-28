@@ -140,9 +140,10 @@ def packet_to_ui_telemetry(packet: TelemetryPacket) -> TelemetryData:
         math.degrees(packet.rates[2])
     )
 
-    roll = packet.attitude[0]
-    pitch = packet.attitude[1]
-    yaw = packet.attitude[2]
+    # Convert attitude from radians (simulation) to degrees (consistent with HC12 protocol)
+    roll = math.degrees(packet.attitude[0])
+    pitch = math.degrees(packet.attitude[1])
+    yaw = math.degrees(packet.attitude[2])
 
     cy = math.cos(yaw * 0.5)
     sy = math.sin(yaw * 0.5)
