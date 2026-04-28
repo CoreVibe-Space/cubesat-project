@@ -307,6 +307,11 @@ class TelemetryServer:
         with self._responses_lock:
             return list(self._responses)
 
+    def clear_command_responses(self):
+        """Clear all stored command responses."""
+        with self._responses_lock:
+            self._responses.clear()
+
 
 # Global server instance
 _server: Optional['TelemetryServer'] = None
@@ -481,15 +486,23 @@ def _register_routes(app: Any) -> None:
         else:
             return jsonify({"status": "error", "message": "Failed to send command to broker"}), 500
     
-    @app.route('/api/responses', methods=['GET'])
-    def get_responses():
+    @app.route('/api/responses', methods=['GET', 'DELETE'])
+    def handle_responses():
         """GET - Return stored command responses (for polling fallback).
         
         Optional query param: ?since=INDEX to get only responses from that index onward.
         Returns empty array if since >= len(responses).
+        
+        DELETE - Clear all stored responses.
         """
         if _server is None:
             return jsonify({'error': 'Server not initialized'}), 503
+        
+        if request.method == 'DELETE':
+            _server.clear_command_responses()
+            return jsonify({'status': 'cleared'})
+        
+        # GET method continues here
         responses = _server.get_command_responses()
         
         # Support ?since=INDEX to return only new responses
