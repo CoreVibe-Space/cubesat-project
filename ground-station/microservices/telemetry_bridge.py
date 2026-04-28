@@ -228,6 +228,8 @@ class TelemetryBridge:
             try:
                 self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 self._socket.settimeout(30.0)
+                # Enable TCP keepalive to detect dead connections
+                self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 self._socket.connect((self.broker_host, self.broker_port))
                 
                 self._connected = True
@@ -370,6 +372,11 @@ class TelemetryBridge:
             message = json.loads(raw_message.decode("utf-8"))
             msg_type = message.get("type")
             topic = message.get("topic", "")
+            
+            # Respond to heartbeats from broker to stay connected
+            if msg_type == MessageType.HEARTBEAT.value:
+                self._send_message({"type": MessageType.HEARTBEAT.value})
+                return
             
             if msg_type == MessageType.PUBLISH.value and topic == Topics.TELEMETRY.value:
                 data = message.get("data", {})

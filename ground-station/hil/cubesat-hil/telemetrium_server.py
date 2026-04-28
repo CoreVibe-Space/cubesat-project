@@ -292,12 +292,15 @@ class TelemetryServer:
         }
     
     def add_command_response(self, response: str):
-        """Add a command response to the storage."""
+        """Add a command response to the storage (skip duplicates)."""
         with self._responses_lock:
+            # Skip if same as last response (avoid duplicates)
+            if len(self._responses) > 0 and self._responses[-1] == response:
+                return
             self._responses.append(response)
-            # Keep only last 10 responses
-            if len(self._responses) > 10:
-                self._responses = self._responses[-10:]
+            # Keep only last 50 responses (increased from 10)
+            if len(self._responses) > 50:
+                self._responses = self._responses[-50:]
     
     def get_command_responses(self) -> list:
         """Get all stored command responses."""
@@ -480,10 +483,23 @@ def _register_routes(app: Any) -> None:
     
     @app.route('/api/responses', methods=['GET'])
     def get_responses():
-        """GET - Return stored command responses (for polling fallback)."""
+        """GET - Return stored command responses (for polling fallback).
+        
+        Optional query param: ?since=INDEX to get only responses from that index onward.
+        Returns empty array if since >= len(responses).
+        """
         if _server is None:
             return jsonify({'error': 'Server not initialized'}), 503
         responses = _server.get_command_responses()
+        
+        # Support ?since=INDEX to return only new responses
+        since = request.args.get('since', default=None, type=int)
+        if since is not None and since >= 0:
+            if since < len(responses):
+                responses = responses[since:]
+            else:
+                responses = []  # Index out of range, nothing new
+        
         return jsonify(responses)
     
     @app.route('/api/response', methods=['POST'])

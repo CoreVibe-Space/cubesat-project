@@ -48,7 +48,7 @@
         useWebSocket: false,
         pollingTimer: null,
         lastTelemetry: null,
-        lastResponse: null,        // Track last command response
+        lastResponseIndex: 0,     // Track how many responses we've already displayed
         packetsReceived: 0,
         packetsValid: 0,
         packetsErrors: 0,
@@ -468,17 +468,19 @@ function initWebSocket() {
                     processTelemetry(data);
                 }
                 
-                // Poll for command responses
-                const respResponse = await fetch('/api/responses');
+                // Poll for command responses using ?since= for efficiency
+                const respResponse = await fetch(`/api/responses?since=${state.lastResponseIndex}`);
                 if (respResponse.ok) {
-                    const responses = await respResponse.json();
-                    if (Array.isArray(responses) && responses.length > 0) {
-                        const lastResponse = responses[responses.length - 1];
-                        if (lastResponse !== state.lastResponse) {
-                            state.lastResponse = lastResponse;
-                            addToCommandHistory(lastResponse, 'received');
-                        }
+                    const newResponses = await respResponse.json();
+                    
+                    if (Array.isArray(newResponses) && newResponses.length > 0) {
+                        // Got new responses, display them
+                        newResponses.forEach(resp => {
+                            addToCommandHistory(resp, 'received');
+                        });
+                        state.lastResponseIndex += newResponses.length;
                     }
+                    // If empty array: nothing new, keep index as is (do NOT reset)
                 }
             } catch (e) {
                 console.error('[Dashboard] Polling error:', e);
@@ -1036,6 +1038,20 @@ function initWebSocket() {
             toggleConsole();
         });
         
+        // Clear console button
+        const clearBtn = document.getElementById('clearConsoleBtn');
+        if (clearBtn) {
+            clearBtn.addEventListener('click', (e) => {
+                e.stopPropagation(); // Prevent triggering header click (minimize)
+                const history = document.getElementById('commandHistory');
+                if (history) {
+                    history.innerHTML = '';
+                    state.lastResponseIndex = 0; // Reset index so we don't miss responses
+                    addToCommandHistory('Console cleared.', 'system');
+                }
+            });
+        }
+        
         // Header toggle
         const header = commandPanel?.querySelector('.console-header');
         if (header) header.addEventListener('click', toggleConsole);
@@ -1088,12 +1104,31 @@ function initWebSocket() {
         }
     };
 
+    let lastReceivedText = null; // Track last response text to avoid duplicates
+    
     function addToCommandHistory(text, type) {
         const history = document.getElementById('commandHistory');
         if (!history) return;
 
-        // Split by newlines to handle multi-line responses propperly
+        // For received responses, check if it's the same as last one (avoid duplicates)
+        if (type === 'received') {
+            if (text === lastReceivedText) {
+                return; // Skip duplicate
+            }
+            lastReceivedText = text;
+        } else {
+            // Reset when new command is sent (so new responses are shown)
+            lastReceivedText = null;
+        }
+
+        // Split by newlines to handle multi-line responses properly
         const lines = text.split('\n');
+        const timestamp = new Date().toLocaleTimeString('en-US', { 
+            hour12: false, 
+            hour: '2-digit', 
+            minute: '2-digit', 
+            second: '2-digit' 
+        });
         
         lines.forEach(t => {
             if (!t.trim() && lines.length > 1) return; // Skip empty lines in multi-line blocks
@@ -1107,9 +1142,11 @@ function initWebSocket() {
                 html = html.replace(/\[(CMD|TLM|ERR|OK)\]/g, '<span class="cmd-tag">$1</span>');
                 html = html.replace(/=(OK|true|1)/g, '=<span class="val-ok">$1</span>');
                 html = html.replace(/=(ERR|false|0)/g, '=<span class="val-err">$1</span>');
-                line.innerHTML = html;
+                line.innerHTML = `<span class="cmd-time">[${timestamp}]</span> ${html}`;
+            } else if (type === 'sent') {
+                line.innerHTML = `<span class="cmd-time">[${timestamp}]</span> > ${t}`;
             } else {
-                line.textContent = t;
+                line.innerHTML = `<span class="cmd-time">[${timestamp}]</span> ${t}`;
             }
             
             history.appendChild(line);
@@ -1118,8 +1155,9 @@ function initWebSocket() {
         // Scroll to bottom
         history.scrollTop = history.scrollHeight;
 
-        // Limit history size
-        while (history.childNodes.length > 100) {
+        // Limit history size (only count sent commands and system messages)
+        const allEntries = history.querySelectorAll('.cmd-line');
+        while (allEntries.length > 100) {
             history.removeChild(history.firstChild);
         }
     }
