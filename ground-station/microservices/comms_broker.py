@@ -150,6 +150,14 @@ class CommsBroker:
                 client_socket, address = self._server_socket.accept()
                 client_socket.settimeout(self.config.socket_timeout)
                 
+                # Enable TCP keepalive if configured
+                if NetworkConstants.SO_KEEPALIVE:
+                    client_socket.setsockopt(
+                        socket.SOL_SOCKET,
+                        socket.SO_KEEPALIVE,
+                        1
+                    )
+                
                 self._client_id_counter += 1
                 client_id = f"client_{self._client_id_counter}"
                 
@@ -223,6 +231,11 @@ class CommsBroker:
             topic = message.get("topic", "")
             
             with self._lock:
+                # Update last_heartbeat on ANY message - if client is communicating, it's alive
+                if client_id not in self._clients:
+                    return
+                self._clients[client_id].last_heartbeat = datetime.now()
+                
                 if msg_type == MessageType.REGISTER.value:
                     self._handle_register(client_id, message)
                 elif msg_type == MessageType.DEREGISTER.value:

@@ -1489,5 +1489,105 @@ body {
 .command-shortcuts button:hover {
     background: rgba(255, 255, 255, 0.1);
     border-color: var(--accent-cyan);
-    color: var(--accent-cyan);
+}
+
+/* Timestamp in command history */
+.cmd-time {
+    color: var(--text-muted, #666);
+    font-size: 0.85em;
+    margin-right: 6px;
+    font-family: 'Consolas', 'Monaco', monospace;
+}
+
+/* Clear button in console header */
+.clear-btn {
+    background: rgba(239, 68, 68, 0.2);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #ef4444;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin-right: 8px;
+}
+
+.clear-btn:hover {
+    background: rgba(239, 68, 68, 0.3);
+    border-color: #ef4444;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .command-panel .panel-header {
+        flex-wrap: wrap;
+        padding: 8px 12px;
+    }
+    
+    .command-panel .header-left {
+        flex: 1;
+        min-width: 0; /* Allow shrinking */
+    }
+    
+    .command-panel .header-right {
+        gap: 4px;
+    }
+    
+    .clear-btn {
+        padding: 3px 8px;
+        font-size: 0.7rem;
+    }
+    
+    .command-shortcuts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+    
+    .command-shortcuts button {
+        padding: 4px 8px;
+        font-size: 0.7rem;
+    }
+    
+    .cmd-line {
+        font-size: 0.85rem;
+        word-break: break-all;
+    }
+    
+    .cmd-time {
+        font-size: 0.75em;
+    }
+}
+
+@media (max-width: 480px) {
+    .command-panel .panel-title {
+        font-size: 0.9rem;
+    }
+    
+    .status-badge {
+        font-size: 0.75rem;
+    }
+    
+    .command-input-container {
+        flex-direction: column;
+        gap: 4px;
+    }
+    
+    .command-input-container .prompt {
+        display: none; /* Hide prompt on very small screens */
+    }
+    
+    #commandInput {
+        width: 100%;
+    }
+    
+    .send-btn {
+        width: 100%;
+    }
 }
