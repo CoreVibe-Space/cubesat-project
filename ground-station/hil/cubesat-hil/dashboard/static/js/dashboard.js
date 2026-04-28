@@ -450,7 +450,10 @@ function initWebSocket() {
         if (state.pollingTimer) return;
         
         console.log('[Dashboard] Starting polling fallback');
-        updateConnectionStatus('connecting');
+        // Only show "connecting" if we're not already connected
+        if (!state.connected) {
+            updateConnectionStatus('connecting');
+        }
         
         // Poll for telemetry and command responses
         state.pollingTimer = setInterval(async () => {
@@ -1044,6 +1047,9 @@ function initWebSocket() {
             clearBtn.addEventListener('click', async (e) => {
                 e.stopPropagation(); // Prevent triggering header click (minimize)
                 
+                // Save current connection state
+                const wasConnected = state.connected;
+                
                 // Stop polling to prevent race conditions
                 stopPollingFallback();
                 
@@ -1074,6 +1080,11 @@ function initWebSocket() {
                 // Restart polling after a brief delay
                 setTimeout(() => {
                     startPollingFallback();
+                    // Restore connection state if we were connected
+                    if (wasConnected) {
+                        state.connected = true;
+                        updateConnectionStatus('connected');
+                    }
                 }, 500);
             });
         }
