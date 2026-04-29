@@ -151,6 +151,7 @@ class HC12Telemetry:
             'gps_lon': self.gps_lon,
             'gps_alt': self.gps_alt,
             'gps_valid': self.gps_valid,
+            'gps_fix': self.gps_valid,
             'satellites': self.satellites,
             'voltage': self.voltage,
             'current': self.current,
