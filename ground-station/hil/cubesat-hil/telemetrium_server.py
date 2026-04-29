@@ -126,6 +126,18 @@ class TelemetryServer:
         self._orbital_lock = threading.Lock()
         self._orbital_thread_running = True
         
+        # Last GPS response from OBC command
+        self._last_gps_response = {
+            "lat": 0.0,
+            "lon": 0.0,
+            "alt": 0.0,
+            "valid": 0,
+            "sats": 0,
+            "hdop": 0.0,
+            "timestamp": 0
+        }
+        self._gps_response_lock = threading.Lock()
+        
         # Command responses storage (for polling fallback)
         self._responses = []
         self._responses_lock = threading.Lock()
@@ -140,7 +152,7 @@ class TelemetryServer:
         self._orbital_thread.start()
     
     def _receive_orbital_state(self):
-        """Background thread to receive orbital_state from broker."""
+        """Background thread to receive orbital_state and command_responses from broker."""
         import time
         buffer = b""
         while self._orbital_thread_running:
@@ -164,6 +176,12 @@ class TelemetryServer:
                                             "longitude": data.get("longitude", 0.0),
                                             "altitude": data.get("altitude", 400.0)
                                         }
+                                elif topic_str == "command_responses":
+                                    response = msg.get("data", "")
+                                    if response:
+                                        response_str = response.decode() if isinstance(response, bytes) else response
+                                        logger.info(f"Response from broker: {response_str[:50]}")
+                                        self.add_command_response(response_str)
                             except:
                                 pass
                 else:
@@ -271,11 +289,30 @@ class TelemetryServer:
         # Make a copy to avoid modifying stored data
         result = dict(telemetry)
         
-        # Debug: Force propagator for now to test
-        result["gps_source"] = "propagator"
-        result["gps_propagator_lat"] = -34.6
-        result["gps_propagator_lon"] = -58.4
-        result["gps_propagator_alt"] = 400.0
+        # Check GPS sources in order: OBC telemetry > GPS command response > propagator
+        gps_valid = telemetry.get("gps_valid", 0)
+        
+        # Try GPS response from OBC command (most recent)
+        with self._gps_response_lock:
+            gps_resp = dict(self._last_gps_response)
+        
+        if gps_resp.get("valid", 0) > 0:
+            result["gps_source"] = "obc"
+            result["gps_lat"] = gps_resp.get("lat", 0)
+            result["gps_lon"] = gps_resp.get("lon", 0)
+            result["gps_alt"] = gps_resp.get("alt", 0)
+            result["gps_valid"] = gps_resp.get("valid", 0)
+            sats = gps_resp.get("sats", 0)
+            result["gps_fix"] = 2 if sats >= 4 else 1 if sats >= 1 else 0
+            result["satellites"] = sats
+            result["hdop"] = gps_resp.get("hdop", 0)
+        elif gps_valid > 0:
+            result["gps_source"] = "obc"
+        else:
+            result["gps_source"] = "propagator"
+            result["gps_propagator_lat"] = self._last_orbital_state.get("latitude", -34.6)
+            result["gps_propagator_lon"] = self._last_orbital_state.get("longitude", -58.4)
+            result["gps_propagator_alt"] = self._last_orbital_state.get("altitude", 400.0)
         
         return result
     
@@ -301,6 +338,34 @@ class TelemetryServer:
             # Keep only last 50 responses (increased from 10)
             if len(self._responses) > 50:
                 self._responses = self._responses[-50:]
+        
+        # Parse GPS response: "[CMD] GPS: v=1 lat=-34.78049 lon=-58.28809 alt=15.9 s=7 hdop=1.4"
+        # or "CMD GPS: v=1 lat=..."
+        response_clean = response.replace("[CMD] ", "").replace("[GPS] ", "")
+        if response_clean.startswith("CMD GPS:") or response_clean.startswith("GPS:"):
+            try:
+                parts = response_clean.split()
+                gps_data = {"valid": 0, "sats": 0, "hdop": 0.0, "timestamp": 0}
+                for i, part in enumerate(parts):
+                    if part.startswith("v="):
+                        gps_data["valid"] = int(part[2:])
+                    elif part.startswith("lat="):
+                        gps_data["lat"] = float(part[4:])
+                    elif part.startswith("lon="):
+                        gps_data["lon"] = float(part[4:])
+                    elif part.startswith("alt="):
+                        gps_data["alt"] = float(part[4:])
+                    elif part.startswith("s="):
+                        gps_data["sats"] = int(part[2:])
+                    elif part.startswith("hdop="):
+                        gps_data["hdop"] = float(part[5:])
+                import time
+                gps_data["timestamp"] = time.time()
+                with self._gps_response_lock:
+                    self._last_gps_response = gps_data
+                logger.info(f"GPS response stored: v={gps_data['valid']} lat={gps_data['lat']} lon={gps_data['lon']}")
+            except Exception as e:
+                logger.warning(f"Failed to parse GPS response: {e}")
     
     def get_command_responses(self) -> list:
         """Get all stored command responses."""

@@ -810,8 +810,8 @@ function initWebSocket() {
         const sats = telemetry.sat_count ?? telemetry.satellites ?? 0;
         const hdop = telemetry.hdop ?? 0;
         const fix = telemetry.gps_fix ?? telemetry.gps_valid ?? 0;
-
-        const fixTypes = ['NO FIX', '2D FIX', '3D FIX'];
+        
+        const fixTypes = ['', '2D FIX', '3D FIX'];
         const fixStr = fixTypes[fix] || 'NO FIX';
         const simIndicator = gpsSource === 'propagator' ? ' [SIM]' : '';
 
