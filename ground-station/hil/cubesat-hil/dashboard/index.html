@@ -12,6 +12,22 @@
     
     <!-- Dashboard Styles -->
     <link rel="stylesheet" href="/static/css/dashboard.css">
+    
+    <!-- SVG Gradients for Gauges -->
+    <svg width="0" height="0" style="position:absolute">
+        <defs>
+            <linearGradient id="temp-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#0ea5e9"/>
+                <stop offset="50%" stop-color="#00d4ff"/>
+                <stop offset="100%" stop-color="#22d3ee"/>
+            </linearGradient>
+            <linearGradient id="humidity-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#a855f7"/>
+                <stop offset="50%" stop-color="#d946ef"/>
+                <stop offset="100%" stop-color="#ec4899"/>
+            </linearGradient>
+        </defs>
+    </svg>
 </head>
 <body>
     <div class="bg-overlay"></div>
@@ -298,6 +314,19 @@
                 <div class="panel-body">
                     <div class="log-container" id="logContainer">
                         <div class="log-empty">Waiting for telemetry data...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Panel 9: Packet Detail -->
+            <section class="panel detail-panel">
+                <div class="panel-header">
+                    <span class="panel-title">Packet Detail</span>
+                    <span class="panel-value" id="detailTimestamp">--:--:--</span>
+                </div>
+                <div class="panel-body">
+                    <div class="detail-content" id="detailContent">
+                        <div class="detail-empty">Click a packet to view details</div>
                     </div>
                 </div>
             </section>
