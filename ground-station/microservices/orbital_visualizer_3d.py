@@ -907,7 +907,7 @@ class OrbitalVisualizer3D:
             [State('camera-state', 'children')],
             prevent_initial_call=False
         )
-        def update_display(n, top_clicks, side_clicks, reset_clicks, clear_trail_clicks, relayout_data, camera_state):
+        def update_display(n, top_clicks, side_clicks, reset_clicks, relayout_data, camera_state):
             camera_eye = None
             
             if camera_state is not None:
