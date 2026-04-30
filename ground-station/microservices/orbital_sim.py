@@ -123,8 +123,6 @@ class OrbitalPropagator:
         b_field = self._calculate_b_field(lat, lon, altitude)
         local_time = self._calculate_local_time(lon)
         eclipse = self._check_eclipse(true_anomaly, lat)
-        
-        self.logger.debug(f"propagate: lat={lat:.4f}, lon={lon:.4f}, alt={altitude:.1f}, gmst={gmst_deg:.2f}°, elapsed={elapsed:.1f}s")
 
         return {
             "latitude": lat,
@@ -515,7 +513,7 @@ class OrbitalSimulator:
         
         message = {
             "type": MessageType.PUBLISH.value,
-            "topic": Topics.ORBITAL_STATE.value,
+            "topic": Topics.ORBITAL_PROPAGATOR.value,
             "data": state,
             "timestamp": current_time.isoformat(),
         }
