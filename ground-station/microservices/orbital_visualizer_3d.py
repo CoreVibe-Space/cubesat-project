@@ -674,7 +674,29 @@ class OrbitalVisualizer3D:
         ))
 
         sat_x, sat_y, sat_z = self._lat_lon_to_ecef(lat, lon, alt)
-        
+
+        # Draw satellite trail (rotates with Earth)
+        if len(orbit_trail) > 1:
+            trail_coords = []
+            for p in orbit_trail:
+                px, py, pz = self._lat_lon_to_ecef(p[0], p[1], p[2])
+                px_rot = px * math.cos(rotation_angle) - py * math.sin(rotation_angle)
+                py_rot = px * math.sin(rotation_angle) + py * math.cos(rotation_angle)
+                trail_coords.append((px_rot, py_rot, pz))
+
+            trail_x = [c[0] for c in trail_coords]
+            trail_y = [c[1] for c in trail_coords]
+            trail_z = [c[2] for c in trail_coords]
+
+            fig.add_trace(go.Scatter3d(
+                x=trail_x, y=trail_y, z=trail_z,
+                mode='lines+markers',
+                line=dict(color='cyan', width=2),
+                marker=dict(size=2, color='cyan'),
+                name='Trail',
+                hoverinfo='skip'
+            ))
+
         Rx = np.array([[1, 0, 0], [0, np.cos(roll), -np.sin(roll)], [0, np.sin(roll), np.cos(roll)]])
         Ry = np.array([[np.cos(pitch), 0, np.sin(pitch)], [0, 1, 0], [-np.sin(pitch), 0, np.cos(pitch)]])
         Rz = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
