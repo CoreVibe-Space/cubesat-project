@@ -79,8 +79,12 @@ class OrbitalVisualizer3D:
         self.earth_image_path = os.path.join(os.path.dirname(__file__), 'static/Earth.jpg')
         try:
             from PIL import Image
-            img = Image.open(self.earth_image_path).convert('L')  # Convert to grayscale
-            self.earth_image = np.array(img) / 255.0
+            img = Image.open(self.earth_image_path)
+            if img.mode == 'RGB':
+                self.earth_image = np.array(img) / 255.0
+            else:
+                img = img.convert('RGB')
+                self.earth_image = np.array(img) / 255.0
         except Exception as e:
             self.logger.warning(f"Could not load Earth image: {e}")
             self.earth_image = None
@@ -292,17 +296,30 @@ class OrbitalVisualizer3D:
         y_rot = x * sin_rot + y * cos_rot
         z_rot = z
         
-        color_values = np.zeros((n_lat, n_lon))
-        
+        color_values = np.zeros((n_lat, n_lon, 3))
+
         if self.earth_image is not None:
-            img_h, img_w = self.earth_image.shape
-            for i in range(n_lat):
-                for j in range(n_lon):
-                    lat = lat_vals[i]
-                    lon = lon_vals[j]
-                    img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
-                    img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
-                    color_values[i, j] = self.earth_image[img_row, img_col]
+            if len(self.earth_image.shape) == 3 and self.earth_image.shape[2] == 3:
+                # RGB image
+                img_h, img_w, _ = self.earth_image.shape
+                for i in range(n_lat):
+                    for j in range(n_lon):
+                        lat = lat_vals[i]
+                        lon = lon_vals[j]
+                        img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
+                        img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
+                        color_values[i, j] = self.earth_image[img_row, img_col]
+            else:
+                # Grayscale image
+                img_h, img_w = self.earth_image.shape
+                for i in range(n_lat):
+                    for j in range(n_lon):
+                        lat = lat_vals[i]
+                        lon = lon_vals[j]
+                        img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
+                        img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
+                        gray = self.earth_image[img_row, img_col]
+                        color_values[i, j] = [gray, gray, gray]
         else:
             for i in range(n_lat):
                 for j in range(n_lon):
@@ -324,20 +341,11 @@ class OrbitalVisualizer3D:
                         else:
                             color_values[i, j] = 0.2
         
-        colorscale = [
-            [0.0, '#1a3a5c'],
-            [0.2, '#256199'],
-            [0.35, '#3d7a3d'],
-            [0.5, '#528b4a'],
-            [0.65, '#6ba35a'],
-            [0.8, '#e8e8e8'],
-            [1.0, '#ffffff']
-        ]
-        
+        # For RGB images, we don't need colorscale - just pass the RGB values directly
         trace = go.Surface(
             x=x_rot, y=y_rot, z=z_rot,
             surfacecolor=color_values,
-            colorscale=colorscale,
+            colorscale=None,
             showscale=False,
             name='Earth',
             opacity=1.0
@@ -724,18 +732,32 @@ class OrbitalVisualizer3D:
         i = np.array([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7])
         j = np.array([1, 2, 3, 4, 2, 3, 5, 6, 3, 4, 5, 7, 4, 5, 6, 7, 5, 6, 7, 0, 6, 7, 0, 1, 7, 0, 1, 2, 0, 1, 2, 3])
         k = np.array([2, 3, 0, 1, 3, 1, 6, 7, 4, 5, 6, 7, 5, 6, 7, 0, 6, 7, 0, 1, 7, 0, 1, 2, 0, 1, 2, 3, 1, 2, 3, 4])
-        
+
+        # Color based on position to distinguish faces
+        intensity = []
+        for v in cube_final:
+            # Map position to color gradient
+            r = (v[0] - sat_x) / (size * 2) + 0.5
+            g = (v[1] - sat_y) / (size * 2) + 0.5
+            b = (v[2] - sat_z) / (size * 2) + 0.5
+            intensity.append((r + g + b) / 3)
+
         fig.add_trace(go.Mesh3d(
             x=cube_final[:, 0], y=cube_final[:, 1], z=cube_final[:, 2],
             i=i, j=j, k=k,
-            color='gold',
-            opacity=0.9,
+            intensity=intensity,
+            colorscale=[
+                [0, '#ff6600'],   # Orange
+                [0.5, '#ffd700'], # Gold
+                [1, '#ffaa00']    # Yellow-orange
+            ],
+            opacity=0.95,
             name='CubeSat',
             lighting=dict(
                 ambient=0.3,
                 diffuse=0.8,
-                specular=0.5,
-                fresnel=0.3,
+                specular=0.6,
+                fresnel=0.4,
                 vertexnormalsepsilon=1e-12,
                 facenormalsepsilon=1e-12
             ),
