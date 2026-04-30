@@ -63,7 +63,16 @@ class OrbitalPropagator:
         # Buenos Aires: lat -34.6°, lon -58.4°
         # Adding 180° to invert orbit direction (ascending over Argentina)
         self.raan = 45.0  # degrees - slight adjustment for Buenos Aires
-        
+
+        # Calculate initial position to start over Argentina
+        # Argentina lat: -34.6°, solve for true_anomaly
+        # lat = arcsin(sin(true_anomaly) * sin(inclination))
+        inc_rad = math.radians(51.6)
+        target_lat = math.radians(-34.6)
+        true_anomaly_offset = math.asin(math.sin(target_lat) / math.sin(inc_rad))
+        # Convert to mean anomaly for circular orbit
+        self._initial_mean_anomaly = true_anomaly_offset
+
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
     
@@ -79,7 +88,7 @@ class OrbitalPropagator:
         Uses simplified Keplerian propagation with RAAN for Argentina passes.
         """
         elapsed = (current_time - self.epoch).total_seconds()
-        mean_anomaly = (self.mean_motion * elapsed) % (2 * math.pi)
+        mean_anomaly = (self._initial_mean_anomaly + self.mean_motion * elapsed) % (2 * math.pi)
         eccentric_anomaly = self._solve_kepler(mean_anomaly)
 
         true_anomaly = self._true_anomaly_from_eccentric(eccentric_anomaly)
