@@ -48,6 +48,7 @@ class OrbitalPropagator:
     """
     
     def __init__(self, epoch: Optional[datetime] = None):
+        self.logger = logging.getLogger("orbital_propagator")
         self.epoch = epoch or datetime.utcnow()
         self._t0 = time.time()
         
@@ -123,6 +124,8 @@ class OrbitalPropagator:
         local_time = self._calculate_local_time(lon)
         eclipse = self._check_eclipse(true_anomaly, lat)
         
+        self.logger.debug(f"propagate: lat={lat:.4f}, lon={lon:.4f}, alt={altitude:.1f}, gmst={gmst_deg:.2f}°, elapsed={elapsed:.1f}s")
+
         return {
             "latitude": lat,
             "longitude": lon,
