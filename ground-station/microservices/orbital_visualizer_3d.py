@@ -647,17 +647,19 @@ class OrbitalVisualizer3D:
             y_orbit.append(y_rot)
             z_orbit.append(z_rot)
         
-        fig.add_trace(go.Scatter3d(
-            x=list(x_orbit), y=list(y_orbit), z=list(z_orbit),
-            mode='lines',
-            line=dict(color='#00ff00', width=2, dash='dash'),
-            name='Predicted Orbit',
-            hoverinfo='skip'
-        ))
+        # Temporarily disabled - not synced with real satellite position
+        # fig.add_trace(go.Scatter3d(
+        #     x=list(x_orbit), y=list(y_orbit), z=list(z_orbit),
+        #     mode='lines',
+        #     line=dict(color='#00ff00', width=2, dash='dash'),
+        #     name='Predicted Orbit',
+        #     hoverinfo='skip'
+        # ))
 
         try:
-            ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt, rotation_angle)
-            fig.add_trace(ground_track)
+            # Temporarily disabled - not synced with real satellite position
+            # ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt, rotation_angle)
+            # fig.add_trace(ground_track)
         except Exception:
             pass
 
