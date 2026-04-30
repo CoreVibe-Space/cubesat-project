@@ -39,7 +39,7 @@ class OrbitalVisualizer3D:
     GS_LAT = -34.6
     GS_LON = -58.4
     
-    EARTH_TEXTURE_URL = "file:///Users/ljm/Documents/Dev/cubesat-project/ground-station/microservices/static/Earth.jpg"
+    EARTH_TEXTURE_URL = None  # Set dynamically in __init__
     
     def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555):
         self.logger = logging.getLogger("orbital_visualizer_3d")
@@ -72,6 +72,8 @@ class OrbitalVisualizer3D:
         
         self._camera_preset = None
         self._earth_cache = None
+
+        self._lock = threading.Lock()
         
         # Load Earth texture image
         self.earth_image_path = os.path.join(os.path.dirname(__file__), 'static/Earth.jpg')
@@ -136,7 +138,6 @@ class OrbitalVisualizer3D:
     
     def _send_heartbeat(self) -> None:
         """Send periodic heartbeats to broker to stay connected."""
-        import time
         while self._running:
             try:
                 self._send_message({"type": "HEARTBEAT"})
@@ -146,38 +147,37 @@ class OrbitalVisualizer3D:
     
     def _process_message(self, msg: Dict[str, Any]) -> None:
         topic = msg.get("topic", "")
-        
-        if topic == "orbital_state":
-            data = msg.get("data", msg)
-            self._latitude = data.get("latitude", 0.0)
-            self._longitude = data.get("longitude", 0.0)
-            self._altitude = data.get("altitude", 400.0)
-            vel = data.get("velocity", 7.6)
-            self._velocity = vel if isinstance(vel, (int, float)) else 7.6
-            self._sim_time = data.get("simulation_time", 0.0)
-            
-            self._roll = math.radians(data.get("roll", 0.0))
-            self._pitch = math.radians(data.get("pitch", 0.0))
-            self._yaw = math.radians(data.get("yaw", 0.0))
-            
-            self._sun_vector = self._calculate_sun_vector()
-            
-            # Get orbital parameters for predicted orbit
-            inc = data.get("inclination")
-            raan = data.get("raan")
-            if inc is not None:
-                self._orbital_inc = inc
-            if raan is not None:
-                self._orbital_raan = raan
-            
-            # Store trail as lat/lon (will be converted to ECEF when rendering)
-            self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
-            if len(self._orbit_trail) > self._max_trail:
-                self._orbit_trail.pop(0)
-        
-        elif topic == "telemetry":
-            data = msg.get("data", msg)
-            self._obc_state = data.get("obc_state", "UNKNOWN")
+
+        with self._lock:
+            if topic == "orbital_state":
+                data = msg.get("data", msg)
+                self._latitude = data.get("latitude", 0.0)
+                self._longitude = data.get("longitude", 0.0)
+                self._altitude = data.get("altitude", 400.0)
+                vel = data.get("velocity", 7.6)
+                self._velocity = vel if isinstance(vel, (int, float)) else 7.6
+                self._sim_time = data.get("simulation_time", 0.0)
+
+                self._roll = math.radians(data.get("roll", 0.0))
+                self._pitch = math.radians(data.get("pitch", 0.0))
+                self._yaw = math.radians(data.get("yaw", 0.0))
+
+                self._sun_vector = self._calculate_sun_vector()
+
+                inc = data.get("inclination")
+                raan = data.get("raan")
+                if inc is not None:
+                    self._orbital_inc = inc
+                if raan is not None:
+                    self._orbital_raan = raan
+
+                self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
+                if len(self._orbit_trail) > self._max_trail:
+                    self._orbit_trail.pop(0)
+
+            elif topic == "telemetry":
+                data = msg.get("data", msg)
+                self._obc_state = data.get("obc_state", "UNKNOWN")
     
     def _lat_lon_to_ecef(self, lat: float, lon: float, alt: float = 400.0) -> tuple:
         """Convert geodetic to ECEF 3D coordinates."""
@@ -465,7 +465,70 @@ class OrbitalVisualizer3D:
             ))
         
         return traces
-    
+
+    def _create_ground_track(self, inclination: float, raan: float, altitude: float) -> go.Scatter3d:
+        """Create ground track projection on Earth's surface."""
+        n_points = 360
+        orbit_radius = self.EARTH_RADIUS + altitude
+
+        lats = []
+        lons = []
+
+        for i in range(n_points):
+            theta = 2 * math.pi * i / n_points
+
+            x_peri = orbit_radius * math.cos(theta)
+            y_peri = orbit_radius * math.sin(theta)
+            z_peri = 0
+
+            inc_rad = math.radians(inclination)
+            raan_rad = math.radians(raan)
+
+            x_inc = x_peri
+            y_inc = y_peri * math.cos(inc_rad) - z_peri * math.sin(inc_rad)
+            z_inc = y_peri * math.sin(inc_rad) + z_peri * math.cos(inc_rad)
+
+            x_ecef = x_inc * math.cos(raan_rad) - y_inc * math.sin(raan_rad)
+            y_ecef = x_inc * math.sin(raan_rad) + y_inc * math.cos(raan_rad)
+            z_ecef = z_inc
+
+            lat, lon, _ = self._ecef_to_geodetic((x_ecef, y_ecef, z_ecef))
+            lats.append(lat)
+            lons.append(lon)
+
+        ecef_coords = [self._lat_lon_to_ecef(lat, lon, 0) for lat, lon in zip(lats, lons)]
+        gx = [c[0] for c in ecef_coords]
+        gy = [c[1] for c in ecef_coords]
+        gz = [c[2] for c in ecef_coords]
+
+        return go.Scatter3d(
+            x=gx, y=gy, z=gz,
+            mode='lines',
+            line=dict(color='#ff6600', width=2, dash='dot'),
+            name='Ground Track',
+            hoverinfo='skip'
+        )
+
+    def _ecef_to_geodetic(self, ecef: tuple) -> tuple:
+        """Convert ECEF to geodetic (lat, lon, alt)."""
+        a = 6378.137
+        f = 1 / 298.257223563
+        e2 = 2 * f - f * f
+
+        x, y, z = ecef
+        lon = math.degrees(math.atan2(y, x))
+        p = math.sqrt(x * x + y * y)
+        lat = math.atan2(z, p * (1 - e2))
+
+        for _ in range(5):
+            sin_lat = math.sin(lat)
+            N = a / math.sqrt(1 - e2 * sin_lat * sin_lat)
+            alt = p / math.cos(lat) - N
+            lat = math.atan2(z, p * (1 - e2 * N / (N + alt)))
+
+        lat = math.degrees(lat)
+        return lat, lon, alt
+
     def _create_orbital_plane(self, inclination: float = 51.6, raan: float = 235.0):
         """Create orbital plane that passes over Argentina."""
         traces = []
@@ -496,13 +559,28 @@ class OrbitalVisualizer3D:
     
     def _create_figure(self, camera_eye=None) -> go.Figure:
         """Create the 3D figure."""
+        with self._lock:
+            lat = self._latitude
+            lon = self._longitude
+            alt = self._altitude
+            sim_time = self._sim_time
+            roll = self._roll
+            pitch = self._pitch
+            yaw = self._yaw
+            sun_vec = self._sun_vector
+            orbital_inc = self._orbital_inc
+            orbital_raan = self._orbital_raan
+            orbit_trail = list(self._orbit_trail)
+            obc_state = self._obc_state
+            velocity = self._velocity
+
         fig = go.Figure()
         
         # Earth's rotation: 360° per 24h (real), satellite orbits in ~90 min
         # Ratio: 1 orbit (90min) = 22.5° Earth rotation
         # Using accelerated time: ~60x faster than real
-        earth_rotation_period = 86400 / 60  # Accelerated to 60x real time
-        rotation_angle = 2 * np.pi * (self._sim_time % earth_rotation_period) / earth_rotation_period
+        earth_rotation_period = 86400 / 60
+        rotation_angle = 2 * np.pi * (sim_time % earth_rotation_period) / earth_rotation_period
         
         earth_trace, _, _, _ = self._create_textured_sphere(self.EARTH_RADIUS, rotation_angle)
         fig.add_trace(earth_trace)
@@ -530,13 +608,13 @@ class OrbitalVisualizer3D:
         
         # Predicted orbit path (green) - complete ellipse around Earth
         n_orbit_pts = 72
-        orbit_alt = self._altitude
+        orbit_alt = alt
         orbit_radius = self.EARTH_RADIUS + orbit_alt
-        
+
         theta_orbit = np.linspace(0, 2 * np.pi, n_orbit_pts)
-        
-        inc_rad = math.radians(self._orbital_inc)
-        raan_rad = math.radians(self._orbital_raan)
+
+        inc_rad = math.radians(orbital_inc)
+        raan_rad = math.radians(orbital_raan)
         
         x_orbit = []
         y_orbit = []
@@ -566,7 +644,13 @@ class OrbitalVisualizer3D:
             name='Predicted Orbit',
             hoverinfo='skip'
         ))
-        
+
+        try:
+            ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt)
+            fig.add_trace(ground_track)
+        except Exception:
+            pass
+
         # Ground station marker (Buenos Aires) - simple fixed point
         gs_x, gs_y, gs_z = self._lat_lon_to_ecef(self.GS_LAT, self.GS_LON, 0)
         fig.add_trace(go.Scatter3d(
@@ -576,14 +660,12 @@ class OrbitalVisualizer3D:
             name='GS: Buenos Aires'
         ))
         
-        # Actual CubeSat trail (cyan)
-        if len(self._orbit_trail) > 1:
-            # Convert lat/lon trail to ECEF coordinates
-            trail_coords = [self._lat_lon_to_ecef(p[0], p[1], p[2]) for p in self._orbit_trail]
+        if len(orbit_trail) > 1:
+            trail_coords = [self._lat_lon_to_ecef(p[0], p[1], p[2]) for p in orbit_trail]
             trail_x = [c[0] for c in trail_coords]
             trail_y = [c[1] for c in trail_coords]
             trail_z = [c[2] for c in trail_coords]
-            
+
             fig.add_trace(go.Scatter3d(
                 x=trail_x, y=trail_y, z=trail_z,
                 mode='lines+markers',
@@ -592,15 +674,8 @@ class OrbitalVisualizer3D:
                 name='Trail',
                 hoverinfo='skip'
             ))
-        
-        sat_x, sat_y, sat_z = self._lat_lon_to_ecef(self._latitude, self._longitude, self._altitude)
-        
-        # Calculate CubeSat orientation based on roll/pitch/yaw
-        size = 50  # CubeSat size (scaled)
-        
-        roll = self._roll
-        pitch = self._pitch
-        yaw = self._yaw
+
+        sat_x, sat_y, sat_z = self._lat_lon_to_ecef(lat, lon, alt)
         
         Rx = np.array([[1, 0, 0], [0, np.cos(roll), -np.sin(roll)], [0, np.sin(roll), np.cos(roll)]])
         Ry = np.array([[np.cos(pitch), 0, np.sin(pitch)], [0, 1, 0], [-np.sin(pitch), 0, np.cos(pitch)]])
@@ -634,16 +709,16 @@ class OrbitalVisualizer3D:
                 facenormalsepsilon=1e-12
             ),
             lightposition=dict(
-                x=self._sun_vector[0] * 10000,
-                y=self._sun_vector[1] * 10000,
-                z=self._sun_vector[2] * 10000
+                x=sun_vec[0] * 10000,
+                y=sun_vec[1] * 10000,
+                z=sun_vec[2] * 10000
             ),
-            hovertemplate=f'Lat: {self._latitude:.2f}°<br>Lon: {self._longitude:.2f}°<br>Alt: {self._altitude:.1f} km<br>Roll: {math.degrees(self._roll):.1f}°<br>Pitch: {math.degrees(self._pitch):.1f}°<br>Yaw: {math.degrees(self._yaw):.1f}°'
+            hovertemplate=f'Lat: {lat:.2f}°<br>Lon: {lon:.2f}°<br>Alt: {alt:.1f} km<br>Roll: {math.degrees(roll):.1f}°<br>Pitch: {math.degrees(pitch):.1f}°<br>Yaw: {math.degrees(yaw):.1f}°'
         ))
         
         vector_scale = 500
-        
-        roll_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, self._roll, 'x')
+
+        roll_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, roll, 'x')
         fig.add_trace(go.Scatter3d(
             x=[sat_x, sat_x + roll_vec[0] * vector_scale],
             y=[sat_y, sat_y + roll_vec[1] * vector_scale],
@@ -654,7 +729,7 @@ class OrbitalVisualizer3D:
             hoverinfo='skip'
         ))
         
-        pitch_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, self._pitch, 'y')
+        pitch_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, pitch, 'y')
         fig.add_trace(go.Scatter3d(
             x=[sat_x, sat_x + pitch_vec[0] * vector_scale],
             y=[sat_y, sat_y + pitch_vec[1] * vector_scale],
@@ -665,7 +740,7 @@ class OrbitalVisualizer3D:
             hoverinfo='skip'
         ))
         
-        yaw_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, self._yaw, 'z')
+        yaw_vec = self._calculate_attitude_vector(sat_x, sat_y, sat_z, yaw, 'z')
         fig.add_trace(go.Scatter3d(
             x=[sat_x, sat_x + yaw_vec[0] * vector_scale],
             y=[sat_y, sat_y + yaw_vec[1] * vector_scale],
@@ -675,8 +750,7 @@ class OrbitalVisualizer3D:
             name='Yaw',
             hoverinfo='skip'
         ))
-        
-        sun_vec = self._sun_vector
+
         sun_end_x = sat_x + sun_vec[0] * 1500
         sun_end_y = sat_y + sun_vec[1] * 1500
         sun_end_z = sat_z + sun_vec[2] * 1500
@@ -786,6 +860,7 @@ class OrbitalVisualizer3D:
                         html.Button('🌍 Top', id='btn-top', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#1a3a5a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
                         html.Button('🌅 Side', id='btn-side', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#1a3a5a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
                         html.Button('🔄 Reset', id='btn-reset', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#3a1a3a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
+                        html.Button('🗑️ Clear Trail', id='btn-clear-trail', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#3a2a1a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
                     ]),
                     dcc.Interval(id='update-interval', interval=1000),
                     html.Div(id='camera-state', style={'display': 'none'})
@@ -829,10 +904,11 @@ class OrbitalVisualizer3D:
              Input('btn-top', 'n_clicks'),
              Input('btn-side', 'n_clicks'),
              Input('btn-reset', 'n_clicks'),
+             Input('btn-clear-trail', 'n_clicks'),
              Input('3d-scene', 'relayoutData')],
             [State('camera-state', 'children')]
         )
-        def update_display(n, top_clicks, side_clicks, reset_clicks, relayout_data, camera_state):
+        def update_display(n, top_clicks, side_clicks, reset_clicks, clear_trail_clicks, relayout_data, camera_state):
             camera_eye = None
             
             if camera_state is not None:
@@ -851,23 +927,23 @@ class OrbitalVisualizer3D:
             fig = self._create_figure(camera_eye)
             
             telemetry = [
-                html.Div(f"State: {self._obc_state}"),
+                html.Div(f"State: {obc_state}"),
                 html.Div(f"CPU: --"),
                 html.Div(f"Temp: --")
             ]
-            
+
             orbital = [
-                html.Div(f"Lat: {self._latitude:+.2f}°"),
-                html.Div(f"Lon: {self._longitude:+.2f}°"),
-                html.Div(f"Alt: {self._altitude:.1f} km"),
-                html.Div(f"Vel: {self._velocity:.2f} km/s")
+                html.Div(f"Lat: {lat:+.2f}°"),
+                html.Div(f"Lon: {lon:+.2f}°"),
+                html.Div(f"Alt: {alt:.1f} km"),
+                html.Div(f"Vel: {velocity:.2f} km/s")
             ]
-            
-            state_color = '#ff4444' if self._obc_state == 'CRITICAL' else '#44ff44' if self._obc_state == 'NORMAL' else '#ffff44'
+
+            state_color = '#ff4444' if obc_state == 'CRITICAL' else '#44ff44' if obc_state == 'NORMAL' else '#ffff44'
             status = [
-                html.Div([html.Span("●", style={'color': state_color}), html.Span(f" {self._obc_state}", style={'color': '#ffffff'})]),
-                html.Div(html.Span(f"Time: {self._sim_time:.1f}s", style={'color': '#ffffff'})),
-                html.Div(html.Span(f"Trail: {len(self._orbit_trail)} pts", style={'color': '#aaaaaa'}))
+                html.Div([html.Span("●", style={'color': state_color}), html.Span(f" {obc_state}", style={'color': '#ffffff'})]),
+                html.Div(html.Span(f"Time: {sim_time:.1f}s", style={'color': '#ffffff'})),
+                html.Div(html.Span(f"Trail: {len(orbit_trail)} pts", style={'color': '#aaaaaa'}))
             ]
             
             return fig, telemetry, orbital, status, camera_eye
@@ -880,7 +956,13 @@ class OrbitalVisualizer3D:
         print("="*60 + "\n")
         
         self._dash_app.run(debug=False, host='127.0.0.1', port=8050, use_reloader=False)
-    
+
+    def clear_trail(self) -> None:
+        """Clear the orbit trail."""
+        with self._lock:
+            self._orbit_trail.clear()
+        self.logger.info("Trail cleared")
+
     def stop(self) -> None:
         """Stop the visualizer."""
         self._running = False
