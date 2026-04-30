@@ -353,7 +353,7 @@ class OrbitalVisualizer3D:
         trace = go.Surface(
             x=x_rot, y=y_rot, z=z_rot,
             surfacecolor=color_values,
-            colorscale='Earth',
+colorscale='Greys',
             showscale=False,
             name='Earth',
             opacity=1.0
