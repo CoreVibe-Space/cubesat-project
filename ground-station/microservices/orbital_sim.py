@@ -65,13 +65,13 @@ class OrbitalPropagator:
         self.raan = 45.0  # degrees - slight adjustment for Buenos Aires
 
         # Calculate initial position to start over Argentina
-        # Argentina lat: -34.6°, solve for true_anomaly
-        # lat = arcsin(sin(true_anomaly) * sin(inclination))
+        # Argentina lat: -34.6°, lon: -58.4°
+        # Australia is opposite, so we need to add π (180°)
         inc_rad = math.radians(51.6)
         target_lat = math.radians(-34.6)
         true_anomaly_offset = math.asin(math.sin(target_lat) / math.sin(inc_rad))
-        # Convert to mean anomaly for circular orbit
-        self._initial_mean_anomaly = true_anomaly_offset
+        # Add π to get to the opposite side (Argentina vs Australia)
+        self._initial_mean_anomaly = true_anomaly_offset + math.pi
 
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
