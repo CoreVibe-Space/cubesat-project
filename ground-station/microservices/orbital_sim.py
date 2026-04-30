@@ -80,28 +80,35 @@ class OrbitalPropagator:
         elapsed = (current_time - self.epoch).total_seconds()
         mean_anomaly = (self.mean_motion * elapsed) % (2 * math.pi)
         eccentric_anomaly = self._solve_kepler(mean_anomaly)
-        
+
         true_anomaly = self._true_anomaly_from_eccentric(eccentric_anomaly)
         radius = self._radius_at_eccentric_anomaly(eccentric_anomaly)
-        
-        # Calculate longitude with RAAN (for Argentina pass)
-        # RAAN defines where the satellite crosses the equator going north
-        # For Buenos Aires (lon -58.4°), we set RAAN to ~235°
-        raan_rad = math.radians(self.raan)
-        true_anomaly_from_node = true_anomaly  # Argument of perigee is 0 in circular orbit
-        
-        # Convert to Earth-fixed frame
-        lon_rad = raan_rad + math.pi/2 + true_anomaly_from_node
-        lon = math.degrees(lon_rad) % 360 - 180
-        
-        # Latitude based on inclination and true anomaly
+
+        # Calculate position in orbital plane
         inc_rad = math.radians(self.inclination)
-        lat = math.degrees(
-            math.asin(
-                math.sin(true_anomaly)
-                * math.sin(inc_rad)
-            )
-        )
+        raan_rad = math.radians(self.raan)
+
+        # Position in perifocal frame (circular orbit, so r = a)
+        x_orb = radius * math.cos(true_anomaly)
+        y_orb = radius * math.sin(true_anomaly)
+
+        # Transform to ECI (Earth-Centered Inertial)
+        x_eci = x_orb * math.cos(raan_rad) - y_orb * math.cos(inc_rad) * math.sin(raan_rad)
+        y_eci = x_orb * math.sin(raan_rad) + y_orb * math.cos(inc_rad) * math.cos(raan_rad)
+        z_eci = y_orb * math.sin(inc_rad)
+
+        # Calculate GMST (Greenwich Mean Sidereal Time) for Earth rotation
+        jd = self._julian_date(current_time)
+        gmst_deg = self._calculate_gmst(jd)
+        gmst_rad = math.radians(gmst_deg)
+
+        # Transform to ECEF (Earth-Centered Earth-Fixed) - Earth rotates
+        x_ecef = x_eci * math.cos(gmst_rad) + y_eci * math.sin(gmst_rad)
+        y_ecef = -x_eci * math.sin(gmst_rad) + y_eci * math.cos(gmst_rad)
+        z_ecef = z_eci
+
+        # Convert ECEF to geodetic
+        lat, lon, alt = self._ecef_to_geodetic(x_ecef, y_ecef, z_ecef)
         
         altitude = radius - SimulationConstants.EARTH_RADIUS_KM
         
@@ -219,6 +226,52 @@ class OrbitalPropagator:
         """Check if satellite is in eclipse."""
         sun_angle = true_anomaly
         return abs(sun_angle - math.pi) < 0.3 or latitude > 70
+
+    def _julian_date(self, dt: datetime) -> float:
+        """Calculate Julian Date from datetime."""
+        year = dt.year
+        month = dt.month
+        day = dt.day
+        hour = dt.hour
+        minute = dt.minute
+        second = dt.second
+
+        if month <= 2:
+            year -= 1
+            month += 12
+
+        A = int(year / 100)
+        B = 2 - A + int(A / 4)
+        JD = int(365.25 * (year + 4716)) + int(30.6001 * (month + 1)) + day + B - 1524.5
+        JD += (hour + minute / 60.0 + second / 3600.0) / 24.0
+
+        return JD
+
+    def _calculate_gmst(self, JD: float) -> float:
+        """Calculate Greenwich Mean Sidereal Time in degrees."""
+        T = (JD - 2451545.0) / 36525.0
+        gmst = 280.46061837 + 360.98564736629 * (JD - 2451545.0)
+        gmst += 0.000387933 * T * T - T * T * T / 38710000.0
+        return gmst % 360.0
+
+    def _ecef_to_geodetic(self, x: float, y: float, z: float) -> tuple:
+        """Convert ECEF coordinates to geodetic (lat, lon, alt)."""
+        a = 6378.137  # WGS84 semi-major axis
+        f = 1 / 298.257223563
+        e2 = 2 * f - f * f
+
+        lon = math.degrees(math.atan2(y, x))
+        p = math.sqrt(x * x + y * y)
+        lat = math.atan2(z, p * (1 - e2))
+
+        for _ in range(5):
+            sin_lat = math.sin(lat)
+            N = a / math.sqrt(1 - e2 * sin_lat * sin_lat)
+            alt = p / math.cos(lat) - N
+            lat = math.atan2(z, p * (1 - e2 * N / (N + alt)))
+
+        lat = math.degrees(lat)
+        return lat, lon, alt
 
 
 class OrbitalSimulator:
