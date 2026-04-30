@@ -669,27 +669,6 @@ class OrbitalVisualizer3D:
             name='GS: Buenos Aires'
         ))
 
-        if len(orbit_trail) > 1:
-            trail_coords = []
-            for p in orbit_trail:
-                ecef_x, ecef_y, ecef_z = self._lat_lon_to_ecef(p[0], p[1], p[2])
-                ecef_x_rot = ecef_x * math.cos(rotation_angle) - ecef_y * math.sin(rotation_angle)
-                ecef_y_rot = ecef_x * math.sin(rotation_angle) + ecef_y * math.cos(rotation_angle)
-                trail_coords.append((ecef_x_rot, ecef_y_rot, ecef_z))
-
-            trail_x = [c[0] for c in trail_coords]
-            trail_y = [c[1] for c in trail_coords]
-            trail_z = [c[2] for c in trail_coords]
-
-            fig.add_trace(go.Scatter3d(
-                x=trail_x, y=trail_y, z=trail_z,
-                mode='lines+markers',
-                line=dict(color='cyan', width=2),
-                marker=dict(size=2, color='cyan'),
-                name='Trail',
-                hoverinfo='skip'
-            ))
-
         sat_x, sat_y, sat_z = self._lat_lon_to_ecef(lat, lon, alt)
         
         Rx = np.array([[1, 0, 0], [0, np.cos(roll), -np.sin(roll)], [0, np.sin(roll), np.cos(roll)]])
@@ -974,7 +953,7 @@ class OrbitalVisualizer3D:
             status = [
                 html.Div([html.Span("●", style={'color': state_color}), html.Span(f" {obc_state}", style={'color': '#ffffff'})]),
                 html.Div(html.Span(f"Time: {sim_time:.1f}s", style={'color': '#ffffff'})),
-                html.Div(html.Span(f"Trail: {len(orbit_trail)} pts", style={'color': '#aaaaaa'}))
+                html.Div(html.Span(f"GS: Buenos Aires", style={'color': '#aaaaaa'}))
             ]
             
             return fig, telemetry, orbital, status, camera_eye
