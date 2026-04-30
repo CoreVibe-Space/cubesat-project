@@ -304,11 +304,12 @@ class OrbitalVisualizer3D:
         y_rot = x * sin_rot + y * cos_rot
         z_rot = z
         
-        color_values = np.zeros((n_lat, n_lon, 3))
+        color_values = np.zeros((n_lat, n_lon))
 
         if self.earth_image is not None:
+            # Use grayscale intensity for colorscale
             if len(self.earth_image.shape) == 3 and self.earth_image.shape[2] == 3:
-                # RGB image
+                # Convert RGB to grayscale intensity
                 img_h, img_w, _ = self.earth_image.shape
                 for i in range(n_lat):
                     for j in range(n_lon):
@@ -316,7 +317,9 @@ class OrbitalVisualizer3D:
                         lon = lon_vals[j]
                         img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
                         img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
-                        color_values[i, j] = self.earth_image[img_row, img_col]
+                        r, g, b = self.earth_image[img_row, img_col]
+                        # Convert to intensity (0-1)
+                        color_values[i, j] = 0.299 * r + 0.587 * g + 0.114 * b
             else:
                 # Grayscale image
                 img_h, img_w = self.earth_image.shape
@@ -326,8 +329,7 @@ class OrbitalVisualizer3D:
                         lon = lon_vals[j]
                         img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
                         img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
-                        gray = self.earth_image[img_row, img_col]
-                        color_values[i, j] = [gray, gray, gray]
+                        color_values[i, j] = self.earth_image[img_row, img_col] / 255.0
         else:
             # Fallback procedural colors as RGB
             for i in range(n_lat):
@@ -351,7 +353,7 @@ class OrbitalVisualizer3D:
         trace = go.Surface(
             x=x_rot, y=y_rot, z=z_rot,
             surfacecolor=color_values,
-            colorscale=None,
+            colorscale='Earth',
             showscale=False,
             name='Earth',
             opacity=1.0
