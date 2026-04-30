@@ -860,7 +860,6 @@ class OrbitalVisualizer3D:
                         html.Button('🌍 Top', id='btn-top', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#1a3a5a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
                         html.Button('🌅 Side', id='btn-side', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#1a3a5a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
                         html.Button('🔄 Reset', id='btn-reset', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#3a1a3a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
-                        html.Button('🗑️ Clear Trail', id='btn-clear-trail', n_clicks=0, style={'margin': '2px', 'padding': '5px 10px', 'backgroundColor': '#3a2a1a', 'color': 'white', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
                     ]),
                     dcc.Interval(id='update-interval', interval=1000),
                     html.Div(id='camera-state', style={'display': 'none'})
@@ -904,9 +903,9 @@ class OrbitalVisualizer3D:
              Input('btn-top', 'n_clicks'),
              Input('btn-side', 'n_clicks'),
              Input('btn-reset', 'n_clicks'),
-             Input('btn-clear-trail', 'n_clicks'),
              Input('3d-scene', 'relayoutData')],
-            [State('camera-state', 'children')]
+            [State('camera-state', 'children')],
+            prevent_initial_call=False
         )
         def update_display(n, top_clicks, side_clicks, reset_clicks, clear_trail_clicks, relayout_data, camera_state):
             camera_eye = None
