@@ -178,6 +178,15 @@ class OrbitalVisualizer3D:
             elif topic == "telemetry":
                 data = msg.get("data", msg)
                 self._obc_state = data.get("obc_state", "UNKNOWN")
+
+                # Extract attitude from telemetry (comes from HIL)
+                roll_data = data.get("roll", 0.0)
+                pitch_data = data.get("pitch", 0.0)
+                yaw_data = data.get("yaw", 0.0)
+                if isinstance(roll_data, (int, float)):
+                    self._roll = math.radians(roll_data)
+                    self._pitch = math.radians(pitch_data)
+                    self._yaw = math.radians(yaw_data)
     
     def _lat_lon_to_ecef(self, lat: float, lon: float, alt: float = 400.0) -> tuple:
         """Convert geodetic to ECEF 3D coordinates."""
