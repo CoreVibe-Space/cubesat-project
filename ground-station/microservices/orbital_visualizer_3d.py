@@ -75,27 +75,10 @@ class OrbitalVisualizer3D:
 
         self._lock = threading.Lock()
         
-        # Load Earth texture image - store as uint8 for Plotly compatibility
+        # Load Earth texture image - keep as reference for future RGB implementation
+        # Currently using procedural fallback for better colors
         self.earth_image_path = os.path.join(os.path.dirname(__file__), 'static/Earth.jpg')
         self.earth_image = None
-        try:
-            from PIL import Image
-            if os.path.exists(self.earth_image_path):
-                img = Image.open(self.earth_image_path)
-                print(f"[EARTH TEXTURE] Loaded: {self.earth_image_path}, mode={img.mode}, size={img.size}")
-                if img.mode == 'RGB':
-                    # Keep as uint8 (0-255) for Plotly Surface compatibility
-                    self.earth_image = np.array(img, dtype=np.uint8)
-                    print(f"[EARTH TEXTURE] RGB array shape: {self.earth_image.shape}")
-                else:
-                    img = img.convert('RGB')
-                    self.earth_image = np.array(img, dtype=np.uint8)
-                    print(f"[EARTH TEXTURE] Converted to RGB, shape: {self.earth_image.shape}")
-            else:
-                print(f"[EARTH TEXTURE] File not found: {self.earth_image_path}")
-        except Exception as e:
-            print(f"[EARTH TEXTURE] Error loading: {e}")
-            self.logger.warning(f"Could not load Earth image: {e}")
 
         self.logger.info("Initializing 3D Orbital Visualizer")
     
@@ -349,11 +332,11 @@ class OrbitalVisualizer3D:
                     else:  # Temperate
                         color_values[i, j] = [100, 140, 100]
         
-        # For RGB images, we don't need colorscale - just pass the RGB values directly
+# Use RGB colors directly (from procedural fallback)
         trace = go.Surface(
             x=x_rot, y=y_rot, z=z_rot,
             surfacecolor=color_values,
-colorscale='Greys',
+            colorscale=None,
             showscale=False,
             name='Earth',
             opacity=1.0
