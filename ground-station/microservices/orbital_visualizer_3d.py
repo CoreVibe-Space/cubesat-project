@@ -75,11 +75,16 @@ class OrbitalVisualizer3D:
 
         self._lock = threading.Lock()
         
-        # Load Earth texture image - keep as reference for future RGB implementation
-        # Currently using procedural fallback for better colors
+        # Load Earth texture image
         self.earth_image_path = os.path.join(os.path.dirname(__file__), 'static/Earth.jpg')
-        self.earth_image = None
-
+        try:
+            from PIL import Image
+            img = Image.open(self.earth_image_path).convert('L')  # Convert to grayscale
+            self.earth_image = np.array(img) / 255.0
+        except Exception as e:
+            self.logger.warning(f"Could not load Earth image: {e}")
+            self.earth_image = None
+        
         self.logger.info("Initializing 3D Orbital Visualizer")
     
     def connect(self) -> bool:
@@ -286,57 +291,53 @@ class OrbitalVisualizer3D:
         x_rot = x * cos_rot - y * sin_rot
         y_rot = x * sin_rot + y * cos_rot
         z_rot = z
-
-        color_values = np.zeros((n_lat, n_lon, 3), dtype=float)
-
+        
+        color_values = np.zeros((n_lat, n_lon))
+        
         if self.earth_image is not None:
-            # Use grayscale intensity for colorscale
-            if len(self.earth_image.shape) == 3 and self.earth_image.shape[2] == 3:
-                # Convert RGB to grayscale intensity
-                img_h, img_w, _ = self.earth_image.shape
-                for i in range(n_lat):
-                    for j in range(n_lon):
-                        lat = lat_vals[i]
-                        lon = lon_vals[j]
-                        img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
-                        img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
-                        r, g, b = self.earth_image[img_row, img_col]
-                        # Convert to intensity (0-1)
-                        color_values[i, j] = 0.299 * r + 0.587 * g + 0.114 * b
-            else:
-                # Grayscale image
-                img_h, img_w = self.earth_image.shape
-                for i in range(n_lat):
-                    for j in range(n_lon):
-                        lat = lat_vals[i]
-                        lon = lon_vals[j]
-                        img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
-                        img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
-                        color_values[i, j] = self.earth_image[img_row, img_col] / 255.0
-        else:
-            # Fallback procedural colors as RGB
+            img_h, img_w = self.earth_image.shape
             for i in range(n_lat):
                 for j in range(n_lon):
                     lat = lat_vals[i]
                     lon = lon_vals[j]
-
-                    if lat < -60:  # Antarctica
-                        color_values[i, j] = [240, 240, 245]
-                    elif lat > 60:  # Arctic
-                        color_values[i, j] = [240, 240, 245]
-                    elif -30 < lat < 30:  # Tropics
+                    img_row = int(np.clip((90 - lat) / 180 * img_h, 0, img_h - 1))
+                    img_col = int(np.clip((lon + 180) / 360 * img_w, 0, img_w - 1))
+                    color_values[i, j] = self.earth_image[img_row, img_col]
+        else:
+            for i in range(n_lat):
+                for j in range(n_lon):
+                    lat = lat_vals[i]
+                    lon = lon_vals[j]
+                    
+                    if lat < -60:
+                        color_values[i, j] = 0.95
+                    elif lat > 60:
+                        color_values[i, j] = 0.95
+                    elif -30 < lat < 30:
                         if -130 < lon < -60 or -10 < lon < 40 or 35 < lon < 100:
-                            color_values[i, j] = [90, 160, 90]  # Land (green)
+                            color_values[i, j] = 0.35
                         else:
-                            color_values[i, j] = [40, 80, 140]  # Ocean (blue)
-                    else:  # Temperate
-                        color_values[i, j] = [100, 140, 100]
+                            color_values[i, j] = 0.15
+                    else:
+                        if -180 < lon < 180:
+                            color_values[i, j] = 0.5
+                        else:
+                            color_values[i, j] = 0.2
         
-# Use RGB colors directly (from procedural fallback)
+        colorscale = [
+            [0.0, '#1a3a5c'],
+            [0.2, '#256199'],
+            [0.35, '#3d7a3d'],
+            [0.5, '#528b4a'],
+            [0.65, '#6ba35a'],
+            [0.8, '#e8e8e8'],
+            [1.0, '#ffffff']
+        ]
+        
         trace = go.Surface(
             x=x_rot, y=y_rot, z=z_rot,
             surfacecolor=color_values,
-            colorscale=None,
+            colorscale=colorscale,
             showscale=False,
             name='Earth',
             opacity=1.0
@@ -723,32 +724,18 @@ class OrbitalVisualizer3D:
         i = np.array([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7])
         j = np.array([1, 2, 3, 4, 2, 3, 5, 6, 3, 4, 5, 7, 4, 5, 6, 7, 5, 6, 7, 0, 6, 7, 0, 1, 7, 0, 1, 2, 0, 1, 2, 3])
         k = np.array([2, 3, 0, 1, 3, 1, 6, 7, 4, 5, 6, 7, 5, 6, 7, 0, 6, 7, 0, 1, 7, 0, 1, 2, 0, 1, 2, 3, 1, 2, 3, 4])
-
-        # Color based on position to distinguish faces
-        intensity = []
-        for v in cube_final:
-            # Map position to color gradient
-            r = (v[0] - sat_x) / (size * 2) + 0.5
-            g = (v[1] - sat_y) / (size * 2) + 0.5
-            b = (v[2] - sat_z) / (size * 2) + 0.5
-            intensity.append((r + g + b) / 3)
-
+        
         fig.add_trace(go.Mesh3d(
             x=cube_final[:, 0], y=cube_final[:, 1], z=cube_final[:, 2],
             i=i, j=j, k=k,
-            intensity=intensity,
-            colorscale=[
-                [0, '#ff6600'],   # Orange
-                [0.5, '#ffd700'], # Gold
-                [1, '#ffaa00']    # Yellow-orange
-            ],
-            opacity=0.95,
+            color='gold',
+            opacity=0.9,
             name='CubeSat',
             lighting=dict(
                 ambient=0.3,
                 diffuse=0.8,
-                specular=0.6,
-                fresnel=0.4,
+                specular=0.5,
+                fresnel=0.3,
                 vertexnormalsepsilon=1e-12,
                 facenormalsepsilon=1e-12
             ),
