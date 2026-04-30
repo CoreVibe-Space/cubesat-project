@@ -675,21 +675,18 @@ class OrbitalVisualizer3D:
 
         sat_x, sat_y, sat_z = self._lat_lon_to_ecef(lat, lon, alt)
 
-        # Draw satellite trail (each point uses its own rotation at recording time)
+        # Draw satellite trail - use position stored in ECEF already rotated (no additional rotation needed)
         if len(orbit_trail) > 1:
-            trail_coords = []
+            # Each point already has (lat, lon, alt, sim_time) - convert to ECEF directly
+            # The orbital_sim already applies GMST at the time of recording
+            trail_x = []
+            trail_y = []
+            trail_z = []
             for p in orbit_trail:
                 px, py, pz = self._lat_lon_to_ecef(p[0], p[1], p[2])
-                # Calculate rotation for this point based on when it was recorded
-                point_time = p[3] if len(p) > 3 else 0
-                point_rotation = 2 * np.pi * (point_time % earth_rotation_period) / earth_rotation_period
-                px_rot = px * math.cos(point_rotation) - py * math.sin(point_rotation)
-                py_rot = px * math.sin(point_rotation) + py * math.cos(point_rotation)
-                trail_coords.append((px_rot, py_rot, pz))
-
-            trail_x = [c[0] for c in trail_coords]
-            trail_y = [c[1] for c in trail_coords]
-            trail_z = [c[2] for c in trail_coords]
+                trail_x.append(px)
+                trail_y.append(py)
+                trail_z.append(pz)
 
             fig.add_trace(go.Scatter3d(
                 x=trail_x, y=trail_y, z=trail_z,
