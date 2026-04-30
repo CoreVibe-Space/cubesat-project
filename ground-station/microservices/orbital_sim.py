@@ -66,8 +66,8 @@ class OrbitalPropagator:
 
         # Calculate initial position to start over Argentina
         # Argentina: lat -34.6°, lon -58.4° with 51.6° inclination
-        # Balance lat/lon
-        self._initial_mean_anomaly = 2.75  # radians - balance for Argentina
+        # Current: lat +14.5, lon -21. Need more south and west
+        self._initial_mean_anomaly = 4.5  # radians - adjusted for Argentina
 
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
