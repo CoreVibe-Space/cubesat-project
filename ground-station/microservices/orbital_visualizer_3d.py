@@ -286,8 +286,8 @@ class OrbitalVisualizer3D:
         x_rot = x * cos_rot - y * sin_rot
         y_rot = x * sin_rot + y * cos_rot
         z_rot = z
-        
-        color_values = np.zeros((n_lat, n_lon))
+
+        color_values = np.zeros((n_lat, n_lon, 3), dtype=float)
 
         if self.earth_image is not None:
             # Use grayscale intensity for colorscale
