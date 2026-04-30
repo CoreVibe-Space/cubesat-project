@@ -84,19 +84,25 @@
      * - Unix seconds (> 1e9): multiply by 1000
      * - ms since boot (< 1e9): use directly
      */
-    function formatTime(timestamp) {
+    function formatTime(timestamp, utcOffset = 0) {
         if (!timestamp) return '--:--:--';
         
         // Unix seconds are > 1e9 (year 2001+), ms since boot are < 1e9
         const ms = (timestamp > 1e9) ? timestamp * 1000 : timestamp;
         
         const date = new Date(ms);
+        
+        // If RTC sends UTC, apply offset for local timezone
+        if (utcOffset !== 0) {
+            date.setHours(date.getHours() + utcOffset);
+        }
+        
         return date.toLocaleTimeString('en-US', { 
             hour12: false, 
             hour: '2-digit', 
             minute: '2-digit', 
             second: '2-digit' 
-        });
+        }) + ' UTC';
     }
 
     /**
@@ -137,34 +143,51 @@
     // ========================================
     
     function initCharts() {
-        // Common chart options
-        const commonOptions = {
+        // Custom chart styling
+        const chartDefaults = {
             responsive: true,
             maintainAspectRatio: false,
             locale: 'en-US',
-            animation: { duration: 300 },
+            animation: { duration: 400, easing: 'easeOutQuart' },
             plugins: {
                 legend: {
                     display: true,
+                    position: 'top',
+                    align: 'center',
                     labels: {
-                        color: '#94a3b8',
-                        font: { family: "'JetBrains Mono', monospace", size: 10 },
-                        boxWidth: 12,
+                        color: '#64748b',
+                        font: { family: "'JetBrains Mono', monospace", size: 9 },
+                        boxWidth: 10,
                         padding: 8,
+                        usePointStyle: true,
+                        pointStyle: 'circle',
                     },
                 },
             },
             scales: {
                 x: {
                     display: true,
-                    grid: { color: 'rgba(255,255,255,0.05)' },
-                    ticks: { color: '#64748b', font: { size: 9 } },
+                    grid: { color: 'rgba(255,255,255,0.03)', drawBorder: false },
+                    ticks: { 
+                        color: '#4a5568', 
+                        font: { size: 8 },
+                        maxRotation: 0,
+                        autoSkip: true,
+                        maxTicksLimit: 6,
+                    },
                 },
                 y: {
                     display: true,
-                    grid: { color: 'rgba(255,255,255,0.05)' },
-                    ticks: { color: '#64748b', font: { size: 9 } },
+                    grid: { color: 'rgba(255,255,255,0.03)', drawBorder: false },
+                    ticks: { 
+                        color: '#4a5568', 
+                        font: { size: 8 },
+                    },
                 },
+            },
+            elements: {
+                point: { radius: 0, hitRadius: 10, hoverRadius: 4 },
+                line: { tension: 0.4, borderJoinStyle: 'round' },
             },
         };
 
@@ -175,25 +198,29 @@
             data: {
                 labels: [],
                 datasets: [{
-                    label: 'Temperature (°C)',
+                    label: 'OBC Temp',
                     data: [],
                     borderColor: '#00d4ff',
-                    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+                    backgroundColor: (ctx) => {
+                        const gradient = ctx.chart.ctx.createLinearGradient(0, 0, 0, 100);
+                        gradient.addColorStop(0, 'rgba(0, 212, 255, 0.25)');
+                        gradient.addColorStop(1, 'rgba(0, 212, 255, 0)');
+                        return gradient;
+                    },
                     fill: true,
-                    tension: 0.3,
-                    pointRadius: 2,
+                    pointRadius: 0,
                     borderWidth: 2,
                 }],
             },
             options: {
-                ...commonOptions,
+                ...chartDefaults,
                 scales: {
-                    ...commonOptions.scales,
+                    ...chartDefaults.scales,
                     y: {
-                        ...commonOptions.scales.y,
+                        ...chartDefaults.scales.y,
                         min: -20,
                         max: 80,
-                        title: { display: true, text: '°C', color: '#64748b' },
+                        grid: { color: 'rgba(255,255,255,0.02)' },
                     },
                 },
             },
@@ -207,46 +234,48 @@
                 labels: [],
                 datasets: [
                     {
-                        label: 'VBAT (V)',
+                        label: 'VBAT',
                         data: [],
                         borderColor: '#10b981',
-                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        backgroundColor: (ctx) => {
+                            const gradient = ctx.chart.ctx.createLinearGradient(0, 0, 0, 100);
+                            gradient.addColorStop(0, 'rgba(16, 185, 129, 0.2)');
+                            gradient.addColorStop(1, 'rgba(16, 185, 129, 0)');
+                            return gradient;
+                        },
                         fill: true,
-                        tension: 0.3,
-                        pointRadius: 2,
+                        pointRadius: 0,
                         borderWidth: 2,
                     },
                     {
-                        label: 'Battery %',
+                        label: 'Battery',
                         data: [],
                         borderColor: '#f59e0b',
-                        backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                        fill: true,
-                        tension: 0.3,
-                        pointRadius: 2,
+                        backgroundColor: 'transparent',
+                        pointRadius: 0,
                         borderWidth: 2,
+                        borderDash: [4, 3],
                         yAxisID: 'y1',
                     },
                 ],
             },
             options: {
-                ...commonOptions,
+                ...chartDefaults,
                 scales: {
-                    x: commonOptions.scales.x,
+                    x: chartDefaults.scales.x,
                     y: {
-                        ...commonOptions.scales.y,
+                        ...chartDefaults.scales.y,
                         min: 6,
                         max: 8,
                         position: 'left',
-                        title: { display: true, text: 'V', color: '#64748b' },
+                        grid: { color: 'rgba(255,255,255,0.02)' },
                     },
                     y1: {
-                        ...commonOptions.scales.y,
+                        ...chartDefaults.scales.y,
                         min: 0,
                         max: 100,
                         position: 'right',
-                        grid: { drawOnChartArea: false },
-                        title: { display: true, text: '%', color: '#64748b' },
+                        grid: { display: false },
                     },
                 },
             },
@@ -262,38 +291,35 @@
                     {
                         label: 'Roll',
                         data: [],
-                        borderColor: '#00e676',
-                        tension: 0.3,
-                        pointRadius: 2,
+                        borderColor: '#22d3ee',
+                        pointRadius: 0,
                         borderWidth: 1.5,
                     },
                     {
                         label: 'Pitch',
                         data: [],
-                        borderColor: '#ff5252',
-                        tension: 0.3,
-                        pointRadius: 2,
+                        borderColor: '#f472b6',
+                        pointRadius: 0,
                         borderWidth: 1.5,
                     },
                     {
                         label: 'Yaw',
                         data: [],
-                        borderColor: '#00d4ff',
-                        tension: 0.3,
-                        pointRadius: 2,
+                        borderColor: '#a78bfa',
+                        pointRadius: 0,
                         borderWidth: 1.5,
                     },
                 ],
             },
             options: {
-                ...commonOptions,
+                ...chartDefaults,
                 scales: {
-                    ...commonOptions.scales,
+                    ...chartDefaults.scales,
                     y: {
-                        ...commonOptions.scales.y,
-                        suggestedMin: -10,
-                        suggestedMax: 10,
-                        title: { display: true, text: 'degrees', color: '#64748b' },
+                        ...chartDefaults.scales.y,
+                        suggestedMin: -15,
+                        suggestedMax: 15,
+                        grid: { color: 'rgba(255,255,255,0.02)' },
                     },
                 },
             },
@@ -304,7 +330,8 @@
         const rawTs = telemetry.timestamp ?? telemetry.ts ?? Date.now() / 1000;
         // Detect Unix seconds (>1e9) vs ms-since-boot (<1e9)
         const ts = (rawTs > 1e9) ? rawTs * 1000 : rawTs;
-        const timeStr = new Date(ts).toLocaleTimeString('en-US', { 
+        const date = new Date(ts);
+        const timeStr = date.toLocaleTimeString('en-US', { 
             hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' 
         });
 
@@ -417,10 +444,16 @@
         logContainer: document.getElementById('logContainer'),
         packetCount: document.getElementById('packetCount'),
         
+        detailTimestamp: document.getElementById('detailTimestamp'),
+        detailContent: document.getElementById('detailContent'),
+        
         totalPackets: document.getElementById('totalPackets'),
         validPackets: document.getElementById('validPackets'),
         errorPackets: document.getElementById('errorPackets'),
     };
+    
+    let selectedLogEntry = null;
+    let logEntriesData = [];
 
     // ========================================
     // Connection Management
@@ -463,12 +496,16 @@ function initWebSocket() {
                 if (response.ok) {
                     const data = await response.json();
                     
+                    console.log('[Dashboard] Received telemetry:', data.flight_mode, 'mode');
+                    
                     if (!state.connected) {
                         updateConnectionStatus('connected');
                     }
                     
                     // Process single latest packet with GPS fallback
                     processTelemetry(data);
+                } else {
+                    console.error('[Dashboard] Failed to fetch telemetry:', response.status);
                 }
                 
                 // Poll for command responses using ?since= for efficiency
@@ -486,8 +523,10 @@ function initWebSocket() {
                     // If empty array: nothing new, keep index as is (do NOT reset)
                 }
             } catch (e) {
-                console.error('[Dashboard] Polling error:', e);
-                updateConnectionStatus('disconnected');
+                console.error('[Dashboard] Polling error:', e.message);
+                if (!state.connected) {
+                    updateConnectionStatus('disconnected');
+                }
             }
         }, CONFIG.pollingInterval);
     }
@@ -927,10 +966,18 @@ function initWebSocket() {
         addLogEntry(telemetry, true);
     }
 
-    function addLogEntry(telemetry, animate) {
+function addLogEntry(telemetry, animate) {
         // Remove empty message if present
         const empty = elements.logContainer.querySelector('.log-empty');
         if (empty) empty.remove();
+
+        // Store telemetry data with index
+        const entryData = {
+            index: logEntriesData.length,
+            telemetry: telemetry,
+            timestamp: telemetry.timestamp
+        };
+        logEntriesData.push(entryData);
 
         const entry = document.createElement('div');
         entry.className = 'log-entry ' + (telemetry.is_valid ? 'valid' : 'invalid');
@@ -940,15 +987,169 @@ function initWebSocket() {
             <span class="log-time">${time}</span>
             <span class="log-data">${JSON.stringify(telemetry.raw_packet || telemetry).substring(0, 60)}...</span>
         `;
+        
+        // Click handler to show detail
+        entry.addEventListener('click', () => {
+            // Remove selected class from previous
+            if (selectedLogEntry) {
+                selectedLogEntry.classList.remove('selected');
+            }
+            entry.classList.add('selected');
+            selectedLogEntry = entry;
+            
+            // Show detail
+            updateDetailPanel(telemetry);
+        });
 
         elements.logContainer.insertBefore(entry, elements.logContainer.firstChild);
 
         // Limit entries
         while (elements.logContainer.children.length > CONFIG.maxLogEntries) {
             elements.logContainer.removeChild(elements.logContainer.lastChild);
+            logEntriesData.shift();
         }
 
         elements.packetCount.textContent = `${state.packetsReceived} packets`;
+    }
+
+    function updateDetailPanel(telemetry) {
+        if (!elements.detailContent) return;
+        
+        const time = formatTime(telemetry.timestamp);
+        if (elements.detailTimestamp) {
+            elements.detailTimestamp.textContent = time;
+        }
+        
+        const isValid = telemetry.is_valid !== false;
+        
+        let html = `
+            <div class="detail-section">
+                <div class="detail-section-title">Status</div>
+                <div class="detail-row">
+                    <span class="detail-key">Valid</span>
+                    <span class="detail-value ${isValid ? 'valid' : 'invalid'}">${isValid ? 'YES' : 'NO'}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Timestamp</span>
+                    <span class="detail-value">${time}</span>
+                </div>
+            </div>
+        `;
+        
+        const mode = telemetry.flight_mode ?? telemetry.mission_phase ?? 0;
+        const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL'];
+        html += `
+            <div class="detail-section">
+                <div class="detail-section-title">Flight Mode</div>
+                <div class="detail-row">
+                    <span class="detail-key">Mode</span>
+                    <span class="detail-value">${modes[mode] || 'UNKNOWN'}</span>
+                </div>
+            </div>
+        `;
+        
+        const pitch = telemetry.pitch ?? telemetry.attitude_pitch ?? 0;
+        const roll = telemetry.roll ?? telemetry.attitude_roll ?? 0;
+        const yaw = telemetry.yaw ?? telemetry.attitude_yaw ?? 0;
+        html += `
+            <div class="detail-section">
+                <div class="detail-section-title">Attitude</div>
+                <div class="detail-row">
+                    <span class="detail-key">Roll</span>
+                    <span class="detail-value">${formatNumber(roll, 2)}°</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Pitch</span>
+                    <span class="detail-value">${formatNumber(pitch, 2)}°</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Yaw</span>
+                    <span class="detail-value">${formatNumber(yaw, 2)}°</span>
+                </div>
+            </div>
+        `;
+        
+        const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
+        const isol = telemetry.isol_current ?? 0;
+        html += `
+            <div class="detail-section">
+                <div class="detail-section-title">Power</div>
+                <div class="detail-row">
+                    <span class="detail-key">VBUS</span>
+                    <span class="detail-value">${formatNumber(vbus, 2)} V</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">VBAT</span>
+                    <span class="detail-value">${formatNumber(vbat, 2)} V</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">I BUS</span>
+                    <span class="detail-value">${formatNumber(ibus, 0)} mA</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">I SOL</span>
+                    <span class="detail-value">${formatNumber(isol, 0)} mA</span>
+                </div>
+            </div>
+        `;
+        
+        const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
+        const humidity = telemetry.humidity ?? 0;
+        html += `
+            <div class="detail-section">
+                <div class="detail-section-title">Temperature</div>
+                <div class="detail-row">
+                    <span class="detail-key">OBC Temp</span>
+                    <span class="detail-value">${formatNumber(temp, 1)}°C</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Humidity</span>
+                    <span class="detail-value">${formatNumber(humidity, 1)}%</span>
+                </div>
+            </div>
+        `;
+        
+        const lat = telemetry.gps_lat ?? telemetry.latitude ?? 0;
+        const lon = telemetry.gps_lon ?? telemetry.longitude ?? 0;
+        const alt = telemetry.gps_alt ?? telemetry.altitude ?? 0;
+        const sats = telemetry.satellites ?? telemetry.sat_count ?? 0;
+        const gpsValid = telemetry.gps_valid ?? telemetry.gps_fix ?? 0;
+        html += `
+            <div class="detail-section">
+                <div class="detail-section-title">GPS</div>
+                <div class="detail-row">
+                    <span class="detail-key">Latitude</span>
+                    <span class="detail-value">${formatCoord(lat, true)}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Longitude</span>
+                    <span class="detail-value">${formatCoord(lon, false)}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Altitude</span>
+                    <span class="detail-value">${formatNumber(alt, 0)} m</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Satellites</span>
+                    <span class="detail-value">${sats}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Fix</span>
+                    <span class="detail-value">${gpsValid > 0 ? 'FIXED' : 'NO FIX'}</span>
+                </div>
+            </div>
+        `;
+        
+        html += `
+            <div class="detail-section">
+                <div class="detail-section-title">Raw Data</div>
+                <div class="detail-json">${JSON.stringify(telemetry, null, 2)}</div>
+            </div>
+        `;
+        
+        elements.detailContent.innerHTML = html;
     }
 
     function updateMetrics() {
