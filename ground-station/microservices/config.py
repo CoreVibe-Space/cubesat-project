@@ -14,6 +14,7 @@ class Topics(Enum):
     TELEMETRY = "telemetry"
     COMMANDS = "commands"
     ORBITAL_STATE = "orbital_state"
+    ORBITAL_PROPAGATOR = "orbital_propagator"
     SENSOR_DATA = "sensor_data"
     GROUND_STATION = "ground_station"
     COMMAND_RESPONSES = "command_responses"

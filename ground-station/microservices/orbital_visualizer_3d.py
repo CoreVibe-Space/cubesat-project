@@ -95,7 +95,7 @@ class OrbitalVisualizer3D:
             self._socket.settimeout(0.1)
             
             self._send_message({"type": "REGISTER", "component_type": "orbital_visualizer_3d"})
-            self._subscribe("orbital_state")
+            self._subscribe("orbital_propagator")
             self._subscribe("telemetry")
             
             self.logger.info(f"Connected to broker at {self.broker_host}:{self.broker_port}")
@@ -149,7 +149,7 @@ class OrbitalVisualizer3D:
         topic = msg.get("topic", "")
 
         with self._lock:
-            if topic == "orbital_state":
+            if topic == "orbital_propagator":
                 data = msg.get("data", msg)
                 self._latitude = data.get("latitude", 0.0)
                 self._longitude = data.get("longitude", 0.0)
