@@ -171,7 +171,7 @@ class OrbitalVisualizer3D:
                 if raan is not None:
                     self._orbital_raan = raan
 
-                self._orbit_trail.append((self._latitude, self._longitude, self._altitude))
+                self._orbit_trail.append((self._latitude, self._longitude, self._altitude, self._sim_time))
                 if len(self._orbit_trail) > self._max_trail:
                     self._orbit_trail.pop(0)
 
@@ -675,13 +675,16 @@ class OrbitalVisualizer3D:
 
         sat_x, sat_y, sat_z = self._lat_lon_to_ecef(lat, lon, alt)
 
-        # Draw satellite trail (rotates with Earth)
+        # Draw satellite trail (each point uses its own rotation at recording time)
         if len(orbit_trail) > 1:
             trail_coords = []
             for p in orbit_trail:
                 px, py, pz = self._lat_lon_to_ecef(p[0], p[1], p[2])
-                px_rot = px * math.cos(rotation_angle) - py * math.sin(rotation_angle)
-                py_rot = px * math.sin(rotation_angle) + py * math.cos(rotation_angle)
+                # Calculate rotation for this point based on when it was recorded
+                point_time = p[3] if len(p) > 3 else 0
+                point_rotation = 2 * np.pi * (point_time % earth_rotation_period) / earth_rotation_period
+                px_rot = px * math.cos(point_rotation) - py * math.sin(point_rotation)
+                py_rot = px * math.sin(point_rotation) + py * math.cos(point_rotation)
                 trail_coords.append((px_rot, py_rot, pz))
 
             trail_x = [c[0] for c in trail_coords]
