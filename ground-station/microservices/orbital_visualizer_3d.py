@@ -910,21 +910,36 @@ class OrbitalVisualizer3D:
             prevent_initial_call=False
         )
         def update_display(n, top_clicks, side_clicks, reset_clicks, relayout_data, camera_state):
+            with self._lock:
+                lat = self._latitude
+                lon = self._longitude
+                alt = self._altitude
+                sim_time = self._sim_time
+                roll = self._roll
+                pitch = self._pitch
+                yaw = self._yaw
+                sun_vec = self._sun_vector
+                orbital_inc = self._orbital_inc
+                orbital_raan = self._orbital_raan
+                orbit_trail = list(self._orbit_trail)
+                obc_state = self._obc_state
+                velocity = self._velocity
+
             camera_eye = None
-            
+
             if camera_state is not None:
                 camera_eye = camera_state
-            
+
             if relayout_data and 'scene.camera' in relayout_data:
                 camera_eye = relayout_data['scene.camera'].get('eye', None)
-            
+
             if top_clicks > 0:
                 camera_eye = {'x': 0, 'y': 0, 'z': 2.5}
             elif side_clicks > 0:
                 camera_eye = {'x': 2.0, 'y': 0, 'z': 0.5}
             elif reset_clicks > 0:
                 camera_eye = {'x': 1.5, 'y': 1.5, 'z': 1.5}
-            
+
             fig = self._create_figure(camera_eye)
             
             telemetry = [
