@@ -61,8 +61,8 @@ class OrbitalPropagator:
         
         # RAAN (Right Ascension of Ascending Node) - for Argentina/South America pass
         # Buenos Aires: lat -34.6°, lon -58.4°
-        # Adjusting for ground track to pass over Argentina region
-        self.raan = 220.0  # degrees - adjusted for Argentina coverage
+        # Adding 180° to invert orbit direction (ascending over Argentina)
+        self.raan = 40.0  # degrees - 220 + 180 = 400 - 360 = 40, inverted orbit
         
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
