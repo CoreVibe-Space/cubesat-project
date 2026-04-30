@@ -75,20 +75,28 @@ class OrbitalVisualizer3D:
 
         self._lock = threading.Lock()
         
-        # Load Earth texture image
+        # Load Earth texture image - store as uint8 for Plotly compatibility
         self.earth_image_path = os.path.join(os.path.dirname(__file__), 'static/Earth.jpg')
+        self.earth_image = None
         try:
             from PIL import Image
-            img = Image.open(self.earth_image_path)
-            if img.mode == 'RGB':
-                self.earth_image = np.array(img) / 255.0
+            if os.path.exists(self.earth_image_path):
+                img = Image.open(self.earth_image_path)
+                print(f"[EARTH TEXTURE] Loaded: {self.earth_image_path}, mode={img.mode}, size={img.size}")
+                if img.mode == 'RGB':
+                    # Keep as uint8 (0-255) for Plotly Surface compatibility
+                    self.earth_image = np.array(img, dtype=np.uint8)
+                    print(f"[EARTH TEXTURE] RGB array shape: {self.earth_image.shape}")
+                else:
+                    img = img.convert('RGB')
+                    self.earth_image = np.array(img, dtype=np.uint8)
+                    print(f"[EARTH TEXTURE] Converted to RGB, shape: {self.earth_image.shape}")
             else:
-                img = img.convert('RGB')
-                self.earth_image = np.array(img) / 255.0
+                print(f"[EARTH TEXTURE] File not found: {self.earth_image_path}")
         except Exception as e:
+            print(f"[EARTH TEXTURE] Error loading: {e}")
             self.logger.warning(f"Could not load Earth image: {e}")
-            self.earth_image = None
-        
+
         self.logger.info("Initializing 3D Orbital Visualizer")
     
     def connect(self) -> bool:
@@ -321,25 +329,23 @@ class OrbitalVisualizer3D:
                         gray = self.earth_image[img_row, img_col]
                         color_values[i, j] = [gray, gray, gray]
         else:
+            # Fallback procedural colors as RGB
             for i in range(n_lat):
                 for j in range(n_lon):
                     lat = lat_vals[i]
                     lon = lon_vals[j]
-                    
-                    if lat < -60:
-                        color_values[i, j] = 0.95
-                    elif lat > 60:
-                        color_values[i, j] = 0.95
-                    elif -30 < lat < 30:
+
+                    if lat < -60:  # Antarctica
+                        color_values[i, j] = [240, 240, 245]
+                    elif lat > 60:  # Arctic
+                        color_values[i, j] = [240, 240, 245]
+                    elif -30 < lat < 30:  # Tropics
                         if -130 < lon < -60 or -10 < lon < 40 or 35 < lon < 100:
-                            color_values[i, j] = 0.35
+                            color_values[i, j] = [90, 160, 90]  # Land (green)
                         else:
-                            color_values[i, j] = 0.15
-                    else:
-                        if -180 < lon < 180:
-                            color_values[i, j] = 0.5
-                        else:
-                            color_values[i, j] = 0.2
+                            color_values[i, j] = [40, 80, 140]  # Ocean (blue)
+                    else:  # Temperate
+                        color_values[i, j] = [100, 140, 100]
         
         # For RGB images, we don't need colorscale - just pass the RGB values directly
         trace = go.Surface(
