@@ -64,14 +64,12 @@ class OrbitalPropagator:
         # Adding 180° to invert orbit direction (ascending over Argentina)
         self.raan = 45.0  # degrees - slight adjustment for Buenos Aires
 
-        # Calculate initial position to start over Argentina
-        # Argentina lat: -34.6°, lon: -58.4°
-        # Australia is opposite, so we need to add π (180°)
-        inc_rad = math.radians(51.6)
-        target_lat = math.radians(-34.6)
-        true_anomaly_offset = math.asin(math.sin(target_lat) / math.sin(inc_rad))
-        # Add π to get to the opposite side (Argentina vs Australia)
-        self._initial_mean_anomaly = true_anomaly_offset + math.pi
+        # Calculate initial position to start over Argentina (empirical adjustment)
+        # Argentina: lat -34.6°, lon -58.4°
+        # Current pos is near Europe (lon ~0), need to move west ~58°
+        # Each radian of mean_anomaly changes longitude by ~15° (at 400km altitude)
+        # So need ~4 rad offset to move 58° west
+        self._initial_mean_anomaly = 4.0  # radians - adjusted for Argentina
 
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
