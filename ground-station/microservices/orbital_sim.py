@@ -67,7 +67,7 @@ class OrbitalPropagator:
         # Calculate initial position to start over Argentina
         # Argentina: lat -34.6°, lon -58.4° with 51.6° inclination
         # Using 3.5 rad to shift longitude east (opposite direction)
-        self._initial_mean_anomaly = 3.5  # radians - adjusted for Argentina
+        self._initial_mean_anomaly = 2.5  # radians - adjusted for Argentina
 
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
