@@ -466,7 +466,7 @@ class OrbitalVisualizer3D:
         
         return traces
 
-    def _create_ground_track(self, inclination: float, raan: float, altitude: float) -> go.Scatter3d:
+    def _create_ground_track(self, inclination: float, raan: float, altitude: float, rotation_angle: float = 0.0) -> go.Scatter3d:
         """Create ground track projection on Earth's surface."""
         n_points = 360
         orbit_radius = self.EARTH_RADIUS + altitude
@@ -497,9 +497,14 @@ class OrbitalVisualizer3D:
             lons.append(lon)
 
         ecef_coords = [self._lat_lon_to_ecef(lat, lon, 0) for lat, lon in zip(lats, lons)]
-        gx = [c[0] for c in ecef_coords]
-        gy = [c[1] for c in ecef_coords]
-        gz = [c[2] for c in ecef_coords]
+
+        gx = []
+        gy = []
+        gz = []
+        for c in ecef_coords:
+            gx.append(c[0] * math.cos(rotation_angle) - c[1] * math.sin(rotation_angle))
+            gy.append(c[0] * math.sin(rotation_angle) + c[1] * math.cos(rotation_angle))
+            gz.append(c[2])
 
         return go.Scatter3d(
             x=gx, y=gy, z=gz,
@@ -646,22 +651,32 @@ class OrbitalVisualizer3D:
         ))
 
         try:
-            ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt)
+            ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt, rotation_angle)
             fig.add_trace(ground_track)
         except Exception:
             pass
 
-        # Ground station marker (Buenos Aires) - simple fixed point
+        # Ground station marker - rotate with Earth
         gs_x, gs_y, gs_z = self._lat_lon_to_ecef(self.GS_LAT, self.GS_LON, 0)
+        gs_x_rot = gs_x * math.cos(rotation_angle) - gs_y * math.sin(rotation_angle)
+        gs_y_rot = gs_x * math.sin(rotation_angle) + gs_y * math.cos(rotation_angle)
+        gs_z_rot = gs_z
+
         fig.add_trace(go.Scatter3d(
-            x=[gs_x], y=[gs_y], z=[gs_z],
+            x=[gs_x_rot], y=[gs_y_rot], z=[gs_z_rot],
             mode='markers',
             marker=dict(size=8, color='#ff0000', symbol='diamond'),
             name='GS: Buenos Aires'
         ))
-        
+
         if len(orbit_trail) > 1:
-            trail_coords = [self._lat_lon_to_ecef(p[0], p[1], p[2]) for p in orbit_trail]
+            trail_coords = []
+            for p in orbit_trail:
+                ecef_x, ecef_y, ecef_z = self._lat_lon_to_ecef(p[0], p[1], p[2])
+                ecef_x_rot = ecef_x * math.cos(rotation_angle) - ecef_y * math.sin(rotation_angle)
+                ecef_y_rot = ecef_x * math.sin(rotation_angle) + ecef_y * math.cos(rotation_angle)
+                trail_coords.append((ecef_x_rot, ecef_y_rot, ecef_z))
+
             trail_x = [c[0] for c in trail_coords]
             trail_y = [c[1] for c in trail_coords]
             trail_z = [c[2] for c in trail_coords]
