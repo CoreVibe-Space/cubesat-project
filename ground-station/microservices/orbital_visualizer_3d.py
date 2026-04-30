@@ -780,7 +780,7 @@ class OrbitalVisualizer3D:
             eye=dict(x=1.5, y=1.5, z=1.5)
         )
         
-        if camera_eye is not None:
+        if camera_eye is not None and isinstance(camera_eye, dict):
             camera['eye'] = camera_eye
         
         fig.update_layout(
@@ -921,11 +921,13 @@ class OrbitalVisualizer3D:
 
             camera_eye = None
 
-            if camera_state is not None:
+            if camera_state is not None and isinstance(camera_state, dict):
                 camera_eye = camera_state
 
             if relayout_data and 'scene.camera' in relayout_data:
-                camera_eye = relayout_data['scene.camera'].get('eye', None)
+                eye_data = relayout_data['scene.camera'].get('eye', None)
+                if isinstance(eye_data, dict):
+                    camera_eye = eye_data
 
             if top_clicks > 0:
                 camera_eye = {'x': 0, 'y': 0, 'z': 2.5}
