@@ -637,10 +637,15 @@ class OrbitalVisualizer3D:
             x_ecef = x_inc * math.cos(raan_rad) - y_inc * math.sin(raan_rad)
             y_ecef = x_inc * math.sin(raan_rad) + y_inc * math.cos(raan_rad)
             z_ecef = z_inc
-            
-            x_orbit.append(x_ecef)
-            y_orbit.append(y_ecef)
-            z_orbit.append(z_ecef)
+
+            # Rotate with Earth
+            x_rot = x_ecef * math.cos(rotation_angle) - y_ecef * math.sin(rotation_angle)
+            y_rot = x_ecef * math.sin(rotation_angle) + y_ecef * math.cos(rotation_angle)
+            z_rot = z_ecef
+
+            x_orbit.append(x_rot)
+            y_orbit.append(y_rot)
+            z_orbit.append(z_rot)
         
         fig.add_trace(go.Scatter3d(
             x=list(x_orbit), y=list(y_orbit), z=list(z_orbit),

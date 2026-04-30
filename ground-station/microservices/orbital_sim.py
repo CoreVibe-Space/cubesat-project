@@ -59,10 +59,10 @@ class OrbitalPropagator:
         self.eccentricity = 0.0001
         self.inclination = 51.6  # degrees
         
-        # RAAN (Right Ascension of Ascending Node) - for Argentina pass
+        # RAAN (Right Ascension of Ascending Node) - for Argentina/South America pass
         # Buenos Aires: lat -34.6°, lon -58.4°
-        # RAAN determines the longitude where satellite crosses equator northward
-        self.raan = 235.0  # degrees - adjusted for Argentina pass
+        # Adjusting for ground track to pass over Argentina region
+        self.raan = 280.0  # degrees - adjusted for better Argentina coverage
         
         self.mean_motion = self._calculate_mean_motion()
         self.orbital_period = 2 * math.pi / self.mean_motion
