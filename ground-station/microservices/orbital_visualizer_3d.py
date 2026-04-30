@@ -656,12 +656,9 @@ class OrbitalVisualizer3D:
         #     hoverinfo='skip'
         # ))
 
-        try:
-            # Temporarily disabled - not synced with real satellite position
-            # ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt, rotation_angle)
-            # fig.add_trace(ground_track)
-        except Exception:
-            pass
+        # Ground track temporarily disabled - not synced with real satellite position
+        # ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt, rotation_angle)
+        # fig.add_trace(ground_track)
 
         # Ground station marker - rotate with Earth
         gs_x, gs_y, gs_z = self._lat_lon_to_ecef(self.GS_LAT, self.GS_LON, 0)
