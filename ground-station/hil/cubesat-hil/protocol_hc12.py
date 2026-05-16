@@ -121,6 +121,7 @@ class HC12Telemetry:
     sun_sensor_y: float = 0.0
     flags: int = 0
     crc8: int = 0
+    solar_current: int = 0
     
     # Internal computed CRC for validation
     _computed_crc: int = field(default=0, repr=False)
@@ -157,6 +158,7 @@ class HC12Telemetry:
             'current': self.current,
             'power': self.power,
             'power_total': self.power_total,
+            'isol_current': self.solar_current,
             'sun_sensor_x': self.sun_sensor_x,
             'sun_sensor_y': self.sun_sensor_y,
             'flags': self.flags,
@@ -268,6 +270,7 @@ class HC12Parser:
             sun_sensor_x=data.get('sx', 0.0),
             sun_sensor_y=data.get('sy', 0.0),
             flags=data.get('f', 0),
+            solar_current=data.get('sol', 0),
             crc8=provided_crc,
             _computed_crc=computed_crc,
             _crc_matched=crc_matched,

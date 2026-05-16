@@ -51,8 +51,8 @@ class TestHC12TelemetryDataclass:
         for field in expected_fields:
             assert field in fields, f"Missing field: {field}"
         
-        # Should have 20 fields (18 public + 2 internal for CRC tracking)
-        assert len(fields) == 22
+        # Should have 21 fields (19 public + 2 internal for CRC tracking)
+        assert len(fields) == 23
 
     def test_hc12_telemetry_derived_fields(self):
         """power_total and is_valid should be derived properties."""

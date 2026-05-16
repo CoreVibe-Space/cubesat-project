@@ -33,8 +33,8 @@
         alertTempWarningLow: -10,   // °C
         alertTempCriticalHigh: 40,   // °C
         alertTempCriticalLow: -20,   // °C
-        alertVoltageWarning: 7.0,      // V
-        alertVoltageCritical: 6.5,    // V
+        alertVoltageWarning: 4.5,      // V (bus 5V regulado)
+        alertVoltageCritical: 4.0,     // V (bus 5V crítico)
         alertBatteryWarning: 20,     // %
         alertBatteryCritical: 10,    // %
     };
@@ -87,8 +87,11 @@
     function formatTime(timestamp, utcOffset = 0) {
         if (!timestamp) return '--:--:--';
         
-        // Unix seconds are > 1e9 (year 2001+), ms since boot are < 1e9
-        const ms = (timestamp > 1e9) ? timestamp * 1000 : timestamp;
+        // Three cases:
+        //   > 1e11 → Unix milliseconds (e.g., 1.7e12 in 2024) → use directly
+        //   > 1e9  → Unix seconds (e.g., 1.7e9 in 2024) → multiply by 1000
+        //   <= 1e9 → ms since boot (e.g., 12345678) → use directly
+        const ms = (timestamp > 1e11) ? timestamp : (timestamp > 1e9) ? timestamp * 1000 : timestamp;
         
         const date = new Date(ms);
         
@@ -328,8 +331,11 @@
 
     function updateCharts(telemetry) {
         const rawTs = telemetry.timestamp ?? telemetry.ts ?? Date.now() / 1000;
-        // Detect Unix seconds (>1e9) vs ms-since-boot (<1e9)
-        const ts = (rawTs > 1e9) ? rawTs * 1000 : rawTs;
+        // Three cases:
+        //   > 1e11 → Unix milliseconds → use directly
+        //   > 1e9  → Unix seconds → multiply by 1000
+        //   <= 1e9 → ms since boot → use directly
+        const ts = (rawTs > 1e11) ? rawTs : (rawTs > 1e9) ? rawTs * 1000 : rawTs;
         const date = new Date(ts);
         const timeStr = date.toLocaleTimeString('en-US', { 
             hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' 
