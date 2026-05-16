@@ -491,6 +491,7 @@ class TelemetryBridge:
             "sx": round(hil_data.get("sun_x", 0.5), 2),
             "sy": round(hil_data.get("sun_y", 0.5), 2),
             "f": hil_data.get("flags", 0),
+            "sol": hil_data.get("solar_mA", 0),
         }
         
         json_str = json.dumps(packet_data, separators=(',', ':'))
@@ -592,9 +593,21 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
         lux = sun_x * 100000
         
         # Power (voltage in mV, current in mA)
-        voltage = sensors.get("voltage", 3.3) * 1000  # V → mV
-        current = sensors.get("current", 500)  # already mA
-        power = int(voltage * current / 1000)  # mW
+        # Try canonical fields first, then legacy sensors
+        if "bus_voltage" in obc_data:
+            voltage = int(obc_data["bus_voltage"])
+        else:
+            voltage = int(sensors.get("voltage", 3.3) * 1000)  # V → mV
+        
+        if "current" in obc_data:
+            current = int(obc_data["current"])
+        else:
+            current = int(sensors.get("current", 500))  # already mA
+        
+        if "power" in obc_data:
+            power = int(obc_data["power"])
+        else:
+            power = int(voltage * current / 1000)  # mW
         
         # Flags (bit mask)
         flags = 0
@@ -624,6 +637,7 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
             "sx": round(sun_x, 2),
             "sy": round(sun_y, 2),
             "f": flags,
+            "sol": obc_data.get("solar_mA", 0),
         }
         
         # Serialize to JSON string (no spaces, matches protocol parser)

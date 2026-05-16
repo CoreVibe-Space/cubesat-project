@@ -590,11 +590,9 @@ class OrbitalVisualizer3D:
 
         fig = go.Figure()
         
-        # Earth's rotation: 360° per 24h (real), satellite orbits in ~90 min
-        # Ratio: 1 orbit (90min) = 22.5° Earth rotation
-        # Using accelerated time: ~60x faster than real
-        earth_rotation_period = 86400 / 60
-        rotation_angle = 2 * np.pi * (sim_time % earth_rotation_period) / earth_rotation_period
+        # ECEF frame: Earth fixed, satellite orbits naturally.
+        # No artificial Earth rotation to avoid speed mismatch with orbital motion.
+        rotation_angle = 0.0
         
         earth_trace, _, _, _ = self._create_textured_sphere(self.EARTH_RADIUS, rotation_angle)
         fig.add_trace(earth_trace)
@@ -647,47 +645,34 @@ class OrbitalVisualizer3D:
             y_ecef = x_inc * math.sin(raan_rad) + y_inc * math.cos(raan_rad)
             z_ecef = z_inc
 
-            # Rotate with Earth
-            x_rot = x_ecef * math.cos(rotation_angle) - y_ecef * math.sin(rotation_angle)
-            y_rot = x_ecef * math.sin(rotation_angle) + y_ecef * math.cos(rotation_angle)
-            z_rot = z_ecef
-
-            x_orbit.append(x_rot)
-            y_orbit.append(y_rot)
-            z_orbit.append(z_rot)
+            x_orbit.append(x_ecef)
+            y_orbit.append(y_ecef)
+            z_orbit.append(z_ecef)
         
-        # Temporarily disabled - not synced with real satellite position
-        # fig.add_trace(go.Scatter3d(
-        #     x=list(x_orbit), y=list(y_orbit), z=list(z_orbit),
-        #     mode='lines',
-        #     line=dict(color='#00ff00', width=2, dash='dash'),
-        #     name='Predicted Orbit',
-        #     hoverinfo='skip'
-        # ))
+        # Predicted orbit path (ECEF frame)
+        fig.add_trace(go.Scatter3d(
+            x=list(x_orbit), y=list(y_orbit), z=list(z_orbit),
+            mode='lines',
+            line=dict(color='#00ff00', width=2, dash='dash'),
+            name='Predicted Orbit',
+            hoverinfo='skip'
+        ))
 
-        # Ground track temporarily disabled - not synced with real satellite position
-        # ground_track = self._create_ground_track(orbital_inc, orbital_raan, alt, rotation_angle)
-        # fig.add_trace(ground_track)
-
-        # Ground station marker - rotate with Earth
+        # Ground station marker (ECEF frame)
         gs_x, gs_y, gs_z = self._lat_lon_to_ecef(self.GS_LAT, self.GS_LON, 0)
-        gs_x_rot = gs_x * math.cos(rotation_angle) - gs_y * math.sin(rotation_angle)
-        gs_y_rot = gs_x * math.sin(rotation_angle) + gs_y * math.cos(rotation_angle)
-        gs_z_rot = gs_z
 
         fig.add_trace(go.Scatter3d(
-            x=[gs_x_rot], y=[gs_y_rot], z=[gs_z_rot],
+            x=[gs_x], y=[gs_y], z=[gs_z],
             mode='markers',
             marker=dict(size=8, color='#ff0000', symbol='diamond'),
             name='GS: Buenos Aires'
         ))
 
+        # Satellite position (ECEF frame - fixed Earth, satellite orbits naturally)
         sat_x, sat_y, sat_z = self._lat_lon_to_ecef(lat, lon, alt)
 
-        # Draw satellite trail - use position stored in ECEF already rotated (no additional rotation needed)
+        # Draw satellite trail (ECFE frame)
         if len(orbit_trail) > 1:
-            # Each point already has (lat, lon, alt, sim_time) - convert to ECEF directly
-            # The orbital_sim already applies GMST at the time of recording
             trail_x = []
             trail_y = []
             trail_z = []
@@ -986,7 +971,7 @@ class OrbitalVisualizer3D:
                 html.Div(f"Vel: {velocity:.2f} km/s")
             ]
 
-            state_color = '#ff4444' if obc_state == 'CRITICAL' else '#44ff44' if obc_state == 'NORMAL' else '#ffff44'
+            state_color = '#ff4444' if obc_state == 'CRITICAL' else '#44ff44' if obc_state in ('NOMINAL', 'NORMAL') else '#ffff44'
             status = [
                 html.Div([html.Span("●", style={'color': state_color}), html.Span(f" {obc_state}", style={'color': '#ffffff'})]),
                 html.Div(html.Span(f"Time: {sim_time:.1f}s", style={'color': '#ffffff'})),

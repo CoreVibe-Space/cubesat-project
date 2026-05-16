@@ -56,6 +56,7 @@ class RealtimeData:
     voltage: int = 0
     current: int = 0
     power: int = 0
+    solar_current: int = 0
     mode: int = 0
 
 
@@ -152,7 +153,8 @@ class BrokerPublisher:
     def publish(self, real_data: RealtimeData, sim_euler_deg: np.ndarray, 
                 t: float, obc_state: str = "NOMINAL", 
                 gps_lat: Optional[float] = None, gps_lon: Optional[float] = None,
-                use_gps: bool = True) -> None:
+                use_gps: bool = True,
+                solar_mA: int = 0) -> None:
         """Publish telemetry to broker."""
         if not self._connected:
             return
@@ -188,6 +190,7 @@ class BrokerPublisher:
                 "voltage": real_data.voltage,
                 "current": real_data.current,
                 "power": real_data.power,
+                "solar_mA": solar_mA,
                 "mode": real_data.mode
             } if real_data else None,
                 "error_count": 0,
@@ -328,32 +331,108 @@ class GroundStationLink(SatelliteLinkBase):
                 print(f"[GS] Error sending command: {e}")
         return False
 
+    @staticmethod
+    def _fix_hc12_json(raw: str) -> str:
+        """Fix non-standard HC12 JSON (unquoted keys, flat arrays) to valid JSON.
+        
+        OBC firmware sometimes sends pseudo-JSON like:
+          {ts:3952791,m:3,a:-0.0,0.0,2.1,...}
+        instead of proper:
+          {"ts":3952791,"m":3,"a":[-0.0,0.0,2.1],...}
+        """
+        import re as _re
+        
+        # 1. Quote all unquoted keys (word characters before colon)
+        fixed = _re.sub(r'([{,]\s*)(\w+)(\s*:)', r'\1"\2"\3', raw)
+        
+        # 2. Wrap known multi-value fields in brackets
+        known_arrays = ['a', 'g', 'p', 'sp']
+        for key in known_arrays:
+            # "key":val1,val2,val3,... followed by next "key": or }
+            pattern = (
+                r'"' + key + r'":'
+                r'([^,]+),([^,]+),([^,]+)'  # at least 3 values
+                r'(?=,?\s*"\w+":|\})'       # next key or end
+            )
+            fixed = _re.sub(pattern, r'"' + key + r'":[\1,\2,\3]', fixed)
+        
+        # 3. Quote CRC hex value (c:FA → "c":"FA")
+        fixed = _re.sub(r'("c"\s*:\s*)([A-Fa-f0-9]+)', r'\1"\2"', fixed)
+        
+        return fixed
+    
+    def _parse_json_payload(self, payload: dict) -> Optional[RealtimeData]:
+        """Extract RealtimeData from a parsed JSON dict."""
+        data = RealtimeData()
+        data.timestamp_ms = payload.get('ts', int(time.time() * 1000))
+        
+        # attitude in radians (roll, pitch, yaw)
+        att = payload.get('a', [0, 0, 0])
+        if isinstance(att, (list, tuple)):
+            data.attitude_rad = np.array([float(att[0]), float(att[1]), float(att[2])])
+        else:
+            data.attitude_rad = np.zeros(3)
+        data.rates_rad_s = np.zeros(3)
+        
+        data.flags = int(payload.get('f', 0))
+        data.imu_valid = True
+        data.temp_valid = 't' in payload
+        
+        gps = payload.get('g', [0, 0, 0])
+        if isinstance(gps, (list, tuple)) and any(float(v) != 0.0 for v in gps):
+            data.gps_valid = True
+            data.gps_lat = float(gps[0])
+            data.gps_lon = float(gps[1])
+        
+        # Temperature, humidity, lux
+        if 't' in payload:
+            data.temp = float(payload['t'])
+        if 'h' in payload:
+            data.humidity = float(payload['h'])
+        if 'l' in payload:
+            data.lux = float(payload['l'])
+        
+        # Sun sensors
+        if 'sx' in payload:
+            data.sun_x = float(payload['sx'])
+        if 'sy' in payload:
+            data.sun_y = float(payload['sy'])
+        
+        # Power
+        pwr = payload.get('p', [0, 0, 0])
+        if isinstance(pwr, (list, tuple)):
+            data.voltage = int(pwr[0]) if len(pwr) > 0 else 0
+            data.current = int(pwr[1]) if len(pwr) > 1 else 0
+            data.power = int(pwr[2]) if len(pwr) > 2 else 0
+        
+        # Mode
+        data.mode = int(payload.get('m', 0))
+        
+        # Solar current
+        data.solar_current = int(payload.get('sol', 0))
+        
+        data.received = True
+        return data
+    
     def _parse_line(self, line: str) -> Optional[RealtimeData]:
         """Parse Ground Station format line (Text, HC12 JSON, or [telemetry])."""
-        if line.startswith('[JSON]'):
+        if '[JSON]' in line:
+            idx = line.index('[JSON]')
+            content = line[idx + 6:]
+            
+            # Try 1: Standard JSON
             try:
-                payload = json.loads(line[6:])
-                data = RealtimeData()
-                data.timestamp_ms = payload.get('ts', int(time.time() * 1000))
-                
-                # attitude in radians (roll, pitch, yaw)
-                att = payload.get('a', [0, 0, 0])
-                data.attitude_rad = np.array([att[0], att[1], att[2]])
-                data.rates_rad_s = np.zeros(3)
-                
-                data.flags = payload.get('f', 0)
-                data.imu_valid = True
-                data.temp_valid = 't' in payload
-                
-                gps = payload.get('g', [0, 0, 0])
-                if gps != [0, 0, 0]:
-                    data.gps_valid = True
-                    data.gps_lat = gps[0]
-                    data.gps_lon = gps[1]
-                
-                data.received = True
-                return data
-            except Exception:
+                payload = json.loads(content)
+                return self._parse_json_payload(payload)
+            except json.JSONDecodeError:
+                pass
+            
+            # Try 2: Fix non-standard JSON and re-parse
+            try:
+                fixed = self._fix_hc12_json(content)
+                payload = json.loads(fixed)
+                return self._parse_json_payload(payload)
+            except (json.JSONDecodeError, Exception):
                 pass
 
         if line.startswith('[telemetry]'):
@@ -442,6 +521,10 @@ class GroundStationLink(SatelliteLinkBase):
                 if p_match:
                     data.power = int(p_match.group(1))
                 
+                sol_match = re.search(r'Sol=([-\d]+)mA', line)
+                if sol_match:
+                    data.solar_current = int(sol_match.group(1))
+                
                 gps_lat_match = re.search(r'gps_lat=([-\d.]+)', line)
                 gps_lon_match = re.search(r'gps_lon=([-\d.]+)', line)
                 gps_fix = "GPS=FIX" in line or "GPS=FIXED" in line
@@ -520,6 +603,8 @@ class MockSatelliteLink(SatelliteLinkBase):
         self._t += 0.5
         
         data = RealtimeData()
+        data.timestamp_ms = int(time.time() * 1000)
+        data.mode = 3  # NOMINAL
         data.attitude_rad = self._initial + np.array([
             0.1 * np.sin(self._t * 0.5),
             0.05 * np.cos(self._t * 0.3),
@@ -528,6 +613,8 @@ class MockSatelliteLink(SatelliteLinkBase):
         data.rates_rad_s = np.array([0.01, 0.02, 0.005])
         data.imu_valid = True
         data.received = True
+        # Simulated solar current (150-300 mA, varies with orbit phase)
+        data.solar_current = int(150 + 100 * abs(np.sin(self._t * 0.2)))
         return data
 
 
@@ -673,8 +760,19 @@ def main():
                     gps_lat = sim_lat
                     gps_lon = sim_lon
                 
-                publisher.publish(real_data, sim_euler_deg, t, "NOMINAL", 
-                                  gps_lat=gps_lat, gps_lon=gps_lon, use_gps=True)
+                # Fallback solar current if OBC doesn't provide it (mock between 150-250 mA)
+                solar_mA = real_data.solar_current
+                if solar_mA == 0:
+                    solar_mA = int(150 + 100 * abs(np.sin(t * 0.2)))
+                
+                # Map OBC mode (int) to state string for viewer
+                OBC_MODE_MAP = {0: "BOOT", 1: "SAFE", 2: "DETUMBLE", 3: "NOMINAL",
+                                4: "CRITICAL", 5: "OFF"}
+                obc_state_str = OBC_MODE_MAP.get(real_data.mode, "UNKNOWN")
+                
+                publisher.publish(real_data, sim_euler_deg, t, obc_state_str, 
+                                  gps_lat=gps_lat, gps_lon=gps_lon, use_gps=True,
+                                  solar_mA=solar_mA)
             
             # Check for commands from dashboard
             if publisher:
