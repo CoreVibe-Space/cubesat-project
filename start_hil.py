@@ -10,9 +10,40 @@ import sys
 import os
 import signal
 import argparse
+from datetime import datetime
 
 # Default Configuration
 DEFAULT_PORT = "/dev/cu.usbserial-1120"
+DEFAULT_LOG_DIR = "logs"
+processes = []
+log_files = []
+
+
+def get_timestamp() -> str:
+    """Return a compact timestamp string for log file naming."""
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def ensure_log_dir(log_dir: str) -> None:
+    """Create log directory if it doesn't exist."""
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+    except OSError as e:
+        print(f"\033[93m[WARN] Cannot create log dir '{log_dir}': {e}\033[0m")
+
+
+def open_log_file(log_dir: str, service_name: str) -> object:
+    """Open a log file for the given service. Returns file handle or None."""
+    timestamp = get_timestamp()
+    log_path = os.path.join(log_dir, f"{service_name}_{timestamp}.log")
+    try:
+        fh = open(log_path, "w")
+        log_files.append(fh)
+        return fh, log_path
+    except OSError as e:
+        print(f"\033[93m[WARN] Cannot open log for {service_name}: {e}\033[0m")
+        return None, None
+
 
 def get_commands(port, use_orbital=False, use_viewer3d=False):
     commands = [
@@ -58,7 +89,6 @@ def get_commands(port, use_orbital=False, use_viewer3d=False):
     
     return commands
 
-processes = []
 
 def signal_handler(sig, frame):
     print("\n\033[93m[STARTUP] Shutting down all services...\033[0m")
@@ -68,20 +98,33 @@ def signal_handler(sig, frame):
             p.wait(timeout=2)
         except:
             p.kill()
+    for fh in log_files:
+        try:
+            fh.close()
+        except OSError:
+            pass
     print("\033[92m[STARTUP] All services stopped. Bye!\033[0m")
     sys.exit(0)
 
+
 signal.signal(signal.SIGINT, signal_handler)
+
 
 def main():
     parser = argparse.ArgumentParser(description="Launch CubeSat HIL Environment")
     parser.add_argument("--port", default=DEFAULT_PORT, help=f"Serial port for HIL (default: {DEFAULT_PORT})")
     parser.add_argument("--orbital", action="store_true", help="Start orbital propagator for GPS fallback")
     parser.add_argument("--viewer3d", action="store_true", help="Start 3D visualizer (PyVista)")
+    parser.add_argument("--log-dir", default=DEFAULT_LOG_DIR,
+                        help=f"Directory for per-service log files (default: {DEFAULT_LOG_DIR})")
     args = parser.parse_args()
+
+    log_dir = args.log_dir
+    ensure_log_dir(log_dir)
 
     print("\033[94m" + "="*50)
     print("🚀 Starting CubeSat HIL Environment")
+    print(f"   📁 Logs: {os.path.abspath(log_dir)}")
     if args.orbital:
         print("   🛰️ GPS Fallback: Orbital Propagator ACTIVE")
     if args.viewer3d:
@@ -95,10 +138,12 @@ def main():
         cmd = entry["cmd"]
         wait = entry["wait"]
         
-        print(f"[*] \033[1mStarting {name}...\033[0m")
+        log_fh, log_path = open_log_file(log_dir, name)
+        log_indicator = f"→ {log_path}" if log_path else "[NO LOG]"
+        
+        print(f"[*] \033[1mStarting {name}...\033[0m  {log_indicator}")
         try:
-            # We use a simple Popen. For better logging, you could redirect to files
-            p = subprocess.Popen(cmd)
+            p = subprocess.Popen(cmd, stdout=log_fh, stderr=log_fh)
             processes.append(p)
         except Exception as e:
             print(f"\033[91m[ERROR] Failed to start {name}: {e}\033[0m")
