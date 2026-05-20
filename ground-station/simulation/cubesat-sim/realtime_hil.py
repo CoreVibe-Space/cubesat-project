@@ -598,6 +598,7 @@ class MockSatelliteLink(SatelliteLinkBase):
         self._t = 0.0
         self._initial = np.radians([initial_roll, initial_pitch, initial_yaw])
         self._connected = True
+        self._responses: list[str] = []
 
     def connect(self) -> bool:
         return True
@@ -623,6 +624,18 @@ class MockSatelliteLink(SatelliteLinkBase):
         # Simulated solar current (150-300 mA, varies with orbit phase)
         data.solar_current = int(150 + 100 * abs(np.sin(self._t * 0.2)))
         return data
+
+    def send_command(self, command: str) -> bool:
+        """Log received command in mock mode (no hardware to send to)."""
+        print(f"[MOCK] Command received (simulated): {command}")
+        self._responses.append(f"MOCK ECHO: {command}")
+        return True
+
+    def get_responses(self) -> list[str]:
+        """Get and clear accumulated mock responses."""
+        resp = self._responses[:]
+        self._responses.clear()
+        return resp
 
 
 def main():
