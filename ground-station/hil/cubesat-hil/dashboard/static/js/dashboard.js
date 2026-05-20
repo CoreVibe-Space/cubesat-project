@@ -589,7 +589,7 @@ function initWebSocket() {
     // ========================================
     
     function updateFlightMode(telemetry) {
-        const mode = telemetry.flight_mode ?? telemetry.mission_phase ?? 0;
+        const mode = telemetry.mission_phase ?? 0;
         // OBC flight modes: 0=BOOT, 1=SAFE, 2=DETUMBLE, 3=NOMINAL
         const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL'];
         const subtitles = [
@@ -1059,7 +1059,7 @@ function addLogEntry(telemetry, animate) {
             </div>
         `;
         
-        const mode = telemetry.flight_mode ?? telemetry.mission_phase ?? 0;
+        const mode = telemetry.mission_phase ?? 0;
         const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL'];
         html += `
             <div class="detail-section">
@@ -1071,7 +1071,7 @@ function addLogEntry(telemetry, animate) {
             </div>
         `;
         
-        const pitch = telemetry.pitch ?? telemetry.attitude_pitch ?? 0;
+        const pitch = telemetry.attitude_pitch ?? 0;
         const roll = telemetry.roll ?? telemetry.attitude_roll ?? 0;
         const yaw = telemetry.yaw ?? telemetry.attitude_yaw ?? 0;
         html += `
