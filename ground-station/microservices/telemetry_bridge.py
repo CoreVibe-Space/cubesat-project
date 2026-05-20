@@ -403,23 +403,12 @@ class TelemetryBridge:
                     # Use unified canonical transformation for HIL too
                     canonical_data = transform_to_canonical(real_data)
                     self._forward_hil_to_dashboard(canonical_data)
-            
-            elif msg_type == MessageType.PUBLISH.value:
-                # Handle command responses
-                target_topic = Topics.COMMAND_RESPONSES.value
-                current_topic = topic.decode('utf-8') if isinstance(topic, bytes) else topic
-                
-                if current_topic == target_topic:
-                    response_text = message.get("data", "")
-                    if response_text:
-                        self.logger.info(f"Forwarding response to dashboard: {response_text[:50]}...")
-                        self._forward_response_to_dashboard(response_text)
-        
+
         except json.JSONDecodeError:
             self.logger.error("Invalid JSON from broker")
         except Exception as e:
             self.logger.error(f"Error processing message: {e}")
-    
+
     def _forward_to_dashboard(self, obc_data: Dict[str, Any]) -> None:
         """Convert OBC telemetry to HC-12 format and forward."""
         # Convert OBC format to HC-12 JSON format
@@ -529,18 +518,6 @@ class TelemetryBridge:
         except Exception as e:
             self.logger.warning(f"Forward error: {e}")
 
-    def _forward_response_to_dashboard(self, response_text: str) -> None:
-        """Forward raw OBC response text to dashboard server."""
-        try:
-            response = requests.post(
-                f"{self.dashboard_url}/api/response",
-                json={"response": response_text},
-                timeout=2.0,
-            )
-            if response.status_code != 200:
-                self.logger.warning(f"Response forward error: {response.status_code}")
-        except Exception as e:
-            self.logger.debug(f"Failed to forward response: {e}")
 
 # Standalone function for OBC → HC12 conversion
 def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:

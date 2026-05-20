@@ -1,0 +1,217 @@
+"""Unit tests for command handling in realtime_hil.py.
+
+Tests MockSatelliteLink command send/receive cycle and BrokerClient.get_command().
+"""
+import sys
+import os
+import json
+from unittest.mock import MagicMock, patch
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
+                                "ground-station", "simulation", "cubesat-sim"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
+                                "ground-station", "hil", "cubesat-hil"))
+
+
+# ============================================================================ #
+#  MockSatelliteLink tests                                                       #
+# ============================================================================ #
+
+
+class TestMockSatelliteLink:
+    """Tests for MockSatelliteLink.send_command() and get_responses()."""
+
+    @pytest.fixture
+    def link(self):
+        from realtime_hil import MockSatelliteLink
+        return MockSatelliteLink()
+
+    def test_send_command_returns_true(self, link):
+        """send_command should return True on success."""
+        assert link.send_command("STATUS") is True
+
+    def test_send_command_echoes_to_responses(self, link):
+        """send_command should append echo to _responses list."""
+        link.send_command("STATUS")
+        assert len(link._responses) == 1
+        assert "STATUS" in link._responses[0]
+
+    def test_send_command_multiple(self, link):
+        """Multiple send_command calls accumulate responses."""
+        link.send_command("STATUS")
+        link.send_command("get_status")
+        link.send_command("reset_errors")
+        assert len(link._responses) == 3
+        assert "STATUS" in link._responses[0]
+        assert "get_status" in link._responses[1]
+        assert "reset_errors" in link._responses[2]
+
+    def test_get_responses_returns_all(self, link):
+        """get_responses should return all accumulated responses."""
+        link.send_command("CMD_1")
+        link.send_command("CMD_2")
+        responses = link.get_responses()
+        assert len(responses) == 2
+
+    def test_get_responses_clears_list(self, link):
+        """get_responses should clear the internal list after reading."""
+        link.send_command("TEST_CMD")
+        link.get_responses()
+        # Second call should return empty
+        assert link.get_responses() == []
+        assert len(link._responses) == 0
+
+    def test_get_responses_empty_when_no_commands(self, link):
+        """get_responses returns empty list when no commands sent."""
+        assert link.get_responses() == []
+
+    def test_echo_format(self, link):
+        """Echo response should follow expected format."""
+        link.send_command("get_status")
+        resp = link.get_responses()[0]
+        assert resp == "MOCK ECHO: get_status"
+
+    def test_initial_connected(self, link):
+        """MockSatelliteLink should be connected by default."""
+        assert link.is_connected is True
+
+    def test_initial_responses_empty(self, link):
+        """No responses initially."""
+        assert link._responses == []
+
+    def test_send_command_empty_string(self, link):
+        """Empty string command should still be echoed."""
+        link.send_command("")
+        resp = link.get_responses()[0]
+        assert "MOCK ECHO:" in resp
+
+
+# ============================================================================ #
+#  BrokerClient.get_command() tests                                             #
+# ============================================================================ #
+
+
+class TestBrokerPublisherGetCommand:
+    """Tests for BrokerPublisher.get_command() with mocked socket."""
+
+    @pytest.fixture
+    def broker(self):
+        from realtime_hil import BrokerPublisher
+        b = BrokerPublisher("localhost", 5555)
+        # Set connected flag and provide a mock socket
+        b._connected = True
+        b._socket = MagicMock()
+        return b
+
+    def test_get_command_no_data(self, broker):
+        """get_command returns None when no data available (select timeout)."""
+        with patch("select.select", return_value=([], [], [])):
+            result = broker.get_command()
+            assert result is None
+
+    def test_get_command_not_connected(self, broker):
+        """get_command returns None when not connected."""
+        broker._connected = False
+        broker._socket = None
+        result = broker.get_command()
+        assert result is None
+
+    def test_get_command_parses_broker_message(self, broker):
+        """get_command parses PUBLISH/commands message and returns data."""
+        msg = {"type": "PUBLISH", "topic": "commands", "data": "get_status"}
+        broker._socket.recv.return_value = (json.dumps(msg) + "\n").encode()
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            result = broker.get_command()
+            assert result == "get_status"
+
+    def test_get_command_ignores_non_command_messages(self, broker):
+        """get_command returns None for non-commands topic messages."""
+        msg = {"type": "PUBLISH", "topic": "telemetry", "data": "some data"}
+        broker._socket.recv.return_value = (json.dumps(msg) + "\n").encode()
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            result = broker.get_command()
+            assert result is None
+
+    def test_get_command_multiline(self, broker):
+        """get_command handles multiple messages in one recv."""
+        msgs = [
+            {"type": "PUBLISH", "topic": "telemetry", "data": "ignore"},
+            {"type": "PUBLISH", "topic": "commands", "data": "get_status"},
+        ]
+        data = "\n".join(json.dumps(m) for m in msgs) + "\n"
+        broker._socket.recv.return_value = data.encode()
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            result = broker.get_command()
+            assert result == "get_status"
+
+    def test_get_command_ignores_invalid_json(self, broker):
+        """get_command skips invalid JSON lines gracefully."""
+        broker._socket.recv.return_value = b"not json\n"
+        broker._socket.recv.side_effect = [b"not json\n", b""]
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            result = broker.get_command()
+            assert result is None
+
+    def test_get_command_sets_disconnected_on_empty_data(self, broker):
+        """get_command sets _connected=False when recv returns empty bytes."""
+        broker._socket.recv.return_value = b""
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            result = broker.get_command()
+            assert result is None
+            assert broker._connected is False
+
+    def test_get_command_handles_recv_exception(self, broker):
+        """get_command handles socket exceptions gracefully."""
+        broker._socket.recv.side_effect = OSError("Connection reset")
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            result = broker.get_command()
+            assert result is None
+
+
+# ============================================================================ #
+#  GroundStationLink.send_command() tests                                       #
+# ============================================================================ #
+
+
+class TestGroundStationLinkSendCommand:
+    """Tests for GroundStationLink.send_command() with mocked serial."""
+
+    @pytest.fixture
+    def link(self):
+        from realtime_hil import GroundStationLink
+        l = GroundStationLink("/dev/ttyUSB0")
+        mock_ser = MagicMock()
+        mock_ser.is_open = True
+        l._ser = mock_ser
+        return l
+
+    def test_send_command_writes_to_serial(self, link):
+        """send_command writes command + newline to serial port."""
+        link.send_command("STATUS")
+        link._ser.write.assert_called_once_with(b"STATUS\n")
+
+    def test_send_command_strips_whitespace(self, link):
+        """send_command strips whitespace before adding newline."""
+        link.send_command("  STATUS  ")
+        link._ser.write.assert_called_once_with(b"STATUS\n")
+
+    def test_send_command_returns_true(self, link):
+        """send_command returns True on success."""
+        assert link.send_command("STATUS") is True
+
+    def test_send_command_returns_false_when_closed(self, link):
+        """send_command returns False when serial is closed."""
+        link._ser.is_open = False
+        assert link.send_command("STATUS") is False
+
+    def test_send_command_handles_write_exception(self, link):
+        """send_command handles serial write exception gracefully."""
+        link._ser.write.side_effect = Exception("Write timeout")
+        assert link.send_command("STATUS") is False

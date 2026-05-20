@@ -285,8 +285,14 @@ class OBCSimulator:
     def _handle_command(self, message: dict) -> None:
         """Handle incoming commands."""
         data = message.get("data", {})
-        cmd = data.get("command", "")
-        params = data.get("params", {})
+        
+        # Support both string format ("STATUS") and dict format ({"command": "STATUS", "params": {}})
+        if isinstance(data, str):
+            cmd = data
+            params = {}
+        else:
+            cmd = data.get("command", "")
+            params = data.get("params", {})
         
         self.logger.info(f"Received command: {cmd} with params: {params}")
         
