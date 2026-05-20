@@ -90,6 +90,8 @@ CANONICAL_FIELD_MAP = {
     "sun_sensor_y": "sun_y",
     "sun_x": "sun_x",
     "sun_y": "sun_y",
+    # Battery SoC
+    "battery_soc": "battery_soc",
 }
 
 # Unit conversion factors
@@ -423,11 +425,17 @@ class TelemetryBridge:
         # Convert OBC format to HC-12 JSON format
         hc12_packet = _convert_to_hc12_standalone(self, obc_data)
         
+        # Build POST payload: HC12 packet + optional OBC battery for separate display
+        post_payload = {"packet": hc12_packet}
+        obc_bat = obc_data.get("obc_battery_soc", 0)
+        if obc_bat > 0:
+            post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100
+        
         # POST to dashboard server
         try:
             response = requests.post(
                 f"{self.dashboard_url}/api/telemetry",
-                json={"packet": hc12_packet},
+                json=post_payload,
                 timeout=5.0,
             )
             
@@ -492,6 +500,7 @@ class TelemetryBridge:
             "sy": round(hil_data.get("sun_y", 0.5), 2),
             "f": hil_data.get("flags", 0),
             "sol": hil_data.get("solar_mA", 0),
+            "bat": int(hil_data.get("battery_soc", 0) * 100),
         }
         
         json_str = json.dumps(packet_data, separators=(',', ':'))
@@ -499,10 +508,16 @@ class TelemetryBridge:
         packet_data["c"] = format(crc, '02X')
         hc12_packet = f"[JSON]{json.dumps(packet_data, separators=(',', ':'))}"
         
+        # Include OBC battery if available (for separate display alongside sim value)
+        post_payload = {"packet": hc12_packet}
+        obc_bat = hil_data.get("obc_battery_soc", 0)
+        if obc_bat > 0:
+            post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100
+        
         try:
             response = requests.post(
                 f"{self.dashboard_url}/api/telemetry",
-                json={"packet": hc12_packet},
+                json=post_payload,
                 timeout=5.0,
             )
             if response.status_code == 200:
@@ -638,6 +653,7 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
             "sy": round(sun_y, 2),
             "f": flags,
             "sol": obc_data.get("solar_mA", 0),
+            "bat": int(obc_data.get("battery_soc", 0) * 100),
         }
         
         # Serialize to JSON string (no spaces, matches protocol parser)

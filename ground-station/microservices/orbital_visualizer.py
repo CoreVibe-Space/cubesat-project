@@ -37,6 +37,7 @@ class TelemetryData:
     mode: str = "UNKNOWN"
     temperature: float = 0.0
     battery_voltage: float = 0.0
+    battery_soc: float = 0.0
     solar_current: float = 0.0
     cpu_usage: float = 0.0
     memory_usage: float = 0.0
@@ -155,6 +156,7 @@ class OrbitalVisualizer:
                 mode=payload.get("mode", "UNKNOWN"),
                 temperature=payload.get("sensors", {}).get("temperature", 20.0),
                 battery_voltage=payload.get("sensors", {}).get("voltage", 3.3),
+                battery_soc=payload.get("battery_soc", 0.0),
                 solar_current=payload.get("sensors", {}).get("current", 0.0),
                 cpu_usage=payload.get("cpu_usage", 0.0),
                 memory_usage=payload.get("memory_usage", 0.0),
@@ -327,6 +329,15 @@ class OrbitalVisualizer:
             color=(100, 200, 255, 255)
         ).draw()
         
+        bat_color = (100, 255, 100, 255) if self._telemetry.battery_soc > 0.2 else (255, 80, 80, 255)
+        Label(
+            f"Bat: {self._telemetry.battery_soc*100:.0f}%",
+            font_name="Arial",
+            font_size=12,
+            x=panel_x, y=panel_y - 140,
+            color=bat_color
+        ).draw()
+        
         Label(
             f"CPU: {self._telemetry.cpu_usage:.1f}%",
             font_name="Arial",
@@ -386,11 +397,13 @@ class OrbitalVisualizer:
     
     def _print_status(self) -> None:
         """Print orbital status to console."""
+        bat_pct = int(self._telemetry.battery_soc * 100)
         print(f"\r🌍 Lat: {self._orbital_state.latitude:8.2f}° | "
               f"Lon: {self._orbital_state.longitude:8.2f}° | "
               f"Alt: {self._orbital_state.altitude/1000:6.1f}km | "
               f"State: {self._telemetry.obc_state:10} | "
               f"Temp: {self._telemetry.temperature:5.1f}°C | "
+              f"Bat: {bat_pct:3d}% | "
               f"CPU: {self._telemetry.cpu_usage:5.1f}% | "
               f"Time: {self._orbital_state.simulation_time:7.1f}s", end="", flush=True)
     
