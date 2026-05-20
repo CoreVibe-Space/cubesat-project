@@ -4,13 +4,13 @@ Realtime HIL Simulator - integrates real satellite data with the simulator.
 
 Usage:
     # With real satellite (Ground Station format)
-    python realtime_hil.py --gs --port /dev/cu.usbserial-11140 --duration 30
+    python realtime_hil.py --gs --port /dev/cu.usbserial-1120 --duration 30
 
     # With simulated data (for testing)
     python realtime_hil.py --mock --duration 30
 
     # Publish to broker for visualizer
-    python realtime_hil.py --gs --port /dev/cu.usbserial-11140 --publish
+    python realtime_hil.py --gs --port /dev/cu.usbserial-1120 --publish
 """
 
 import argparse
@@ -57,6 +57,8 @@ class RealtimeData:
     current: int = 0
     power: int = 0
     solar_current: int = 0
+    battery_soc: float = 0.0
+    obc_battery_soc: float = 0.0
     mode: int = 0
 
 
@@ -191,6 +193,8 @@ class BrokerPublisher:
                 "current": real_data.current,
                 "power": real_data.power,
                 "solar_mA": solar_mA,
+                "battery_soc": real_data.battery_soc if real_data else 0.0,
+                "obc_battery_soc": real_data.obc_battery_soc if real_data else 0.0,
                 "mode": real_data.mode
             } if real_data else None,
                 "error_count": 0,
@@ -411,6 +415,9 @@ class GroundStationLink(SatelliteLinkBase):
         # Solar current
         data.solar_current = int(payload.get('sol', 0))
         
+        # Battery SoC (0-100% from HC12, convert to 0.0-1.0 float)
+        data.battery_soc = float(payload.get('bat', 0)) / 100.0
+        
         data.received = True
         return data
     
@@ -622,7 +629,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Realtime HIL Simulator - integrates real satellite data with simulator"
     )
-    parser.add_argument("--port", type=str, default="/dev/cu.usbserial-11140",
+    parser.add_argument("--port", type=str, default="/dev/cu.usbserial-1120",
                         help="Serial port for satellite connection")
     parser.add_argument("--gs", "--ground-station", action="store_true",
                         help="Use Ground Station format (9600 baud)")
@@ -688,6 +695,15 @@ def main():
             print(f"[RT-HIL] Warning: Could not connect to broker, continuing without publishing")
             publisher = None
     
+    # Power model (EPS + Orbital) for battery SoC
+    try:
+        from power_model import OrbitalPower, EPS
+        _orbital_power = OrbitalPower(EPS(initial_soc=1.0))
+        print("[RT-HIL] Power model initialized for battery SoC")
+    except Exception:
+        _orbital_power = None
+        print("[RT-HIL] Warning: power_model not available, battery_soc=0")
+    
     # Setup logging
     log_file = args.log or f"realtime_hil_{fusion_mode.value}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jsonl"
     log_f = open(log_file, "w") if not args.no_log else None
@@ -699,8 +715,8 @@ def main():
     time.sleep(3)  # Wait for satellite to send telemetry
     
     # Display header
-    print(f"{'t[s]':>6} | {'Roll°':>6} {'Pitch°':>6} {'Yaw°':>6} | {'IMU':>3} | {'T[C]':>5} {'H[%]':>4} {'V[mV]':>5} {'Lux':>5} | {'Mode':>4}")
-    print("-" * 85)
+    print(f"{'t[s]':>6} | {'Roll°':>6} {'Pitch°':>6} {'Yaw°':>6} | {'IMU':>3} | {'T[C]':>5} {'H[%]':>4} {'V[mV]':>5} {'Lux':>5} {'Bat%':>4} | {'Mode':>4}")
+    print("-" * 92)
     
     # Simulation state
     sim_euler_deg = np.array([0.0, 0.0, 0.0])
@@ -765,6 +781,19 @@ def main():
                 if solar_mA == 0:
                     solar_mA = int(150 + 100 * abs(np.sin(t * 0.2)))
                 
+                # Save OBC original battery_soc before power model override
+                real_data.obc_battery_soc = real_data.battery_soc
+
+                # Step power model for battery SoC (overrides with simulated value)
+                if _orbital_power is not None:
+                    try:
+                        import math as _math
+                        _sun_angle = abs(90 * _math.cos(t * 2 * _math.pi / 2700))
+                        _metrics = _orbital_power.eps.update(_sun_angle, real_data.temp, 0.05)
+                        real_data.battery_soc = _metrics.battery_soc
+                    except Exception:
+                        pass  # Keep default 0.0
+                
                 # Map OBC mode (int) to state string for viewer
                 OBC_MODE_MAP = {0: "BOOT", 1: "SAFE", 2: "DETUMBLE", 3: "NOMINAL",
                                 4: "CRITICAL", 5: "OFF"}
@@ -795,11 +824,12 @@ def main():
                     p = np.degrees(real_data.attitude_rad[1])
                     y = np.degrees(real_data.attitude_rad[2])
                     imu_st = "OK" if real_data.imu_valid else "ERR"
+                    bat_pct = int(real_data.battery_soc * 100)
                     print(f"{t:>6.1f} | {r:>6.1f} {p:>6.1f} {y:>6.1f} | {imu_st:>3} | "
-                          f"{real_data.temp:>5.1f} {real_data.humidity:>4.1f} {real_data.voltage:>5d} {real_data.lux:>5.0f} | "
+                          f"{real_data.temp:>5.1f} {real_data.humidity:>4.1f} {real_data.voltage:>5d} {real_data.lux:>5.0f} {bat_pct:>4d} | "
                           f"{mode_str:>4}")
                 else:
-                    print(f"{t:>6.1f} |   --     --     --   | --- |  --   --    --    --  | init")
+                    print(f"{t:>6.1f} |   --     --     --   | --- |  --   --    --    --    --  | init")
                 last_print = t
             
             # Write log

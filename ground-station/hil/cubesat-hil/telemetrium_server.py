@@ -238,11 +238,13 @@ class TelemetryServer:
         """Get the HC12 parser instance."""
         return self._parser
     
-    def process_packet(self, packet: str) -> tuple[Optional[HC12Telemetry], str]:
+    def process_packet(self, packet: str, obc_battery_soc: int = 0) -> tuple[Optional[HC12Telemetry], str]:
         """Process a telemetry packet.
         
         Args:
             packet: Raw HC12 packet string
+            obc_battery_soc: Optional OBC battery SoC (0-100) from real hardware,
+                            for separate display alongside simulated value.
             
         Returns:
             Tuple of (telemetry or None, status message)
@@ -258,6 +260,9 @@ class TelemetryServer:
         # Store telemetry
         with self._lock:
             self._store.add(telemetry)
+            # Add OBC battery to stored dict if present
+            if obc_battery_soc > 0:
+                self._store._buffer[-1]['obc_battery_soc'] = obc_battery_soc
             self._packets_stored += 1
         
         # Return appropriate status based on CRC
@@ -485,6 +490,8 @@ def _register_routes(app: Any) -> None:
         """POST - Receive telemetry packet.
         
         Accepts HC12 packet as JSON: {"packet": "[JSON] {ts:...,m:...,...}"}
+        Optionally accepts obc_battery_soc: OBC battery percentage (0-100)
+        for separate display alongside simulated value.
         Also accepts raw text (text/plain) for backward compatibility.
         Returns JSON with status.
         """
@@ -496,11 +503,13 @@ def _register_routes(app: Any) -> None:
         
         # Try JSON first
         packet = ''
+        obc_battery_soc = 0
         try:
             import json
             data = json.loads(raw_body)
             if isinstance(data, dict):
                 packet = data.get('packet', '')
+                obc_battery_soc = int(data.get('obc_battery_soc', 0))
         except (json.JSONDecodeError, UnicodeDecodeError):
             # Fallback: raw text body
             packet = raw_body
@@ -509,7 +518,7 @@ def _register_routes(app: Any) -> None:
             return jsonify({'error': 'Empty packet'}), 400
         
         # Parse and store
-        telemetry, status = _server.process_packet(packet)
+        telemetry, status = _server.process_packet(packet, obc_battery_soc=obc_battery_soc)
         
         if telemetry is None:
             return jsonify({

@@ -692,6 +692,10 @@ body {
     letter-spacing: 0.5px;
 }
 
+.obc-label {
+    color: var(--accent-sun, #f59e0b);
+}
+
 .power-value {
     font-family: var(--font-mono);
     font-size: 12px;

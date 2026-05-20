@@ -12,7 +12,7 @@ import signal
 import argparse
 
 # Default Configuration
-DEFAULT_PORT = "/dev/cu.usbserial-11140"
+DEFAULT_PORT = "/dev/cu.usbserial-1120"
 
 def get_commands(port, use_orbital=False, use_viewer3d=False):
     commands = [

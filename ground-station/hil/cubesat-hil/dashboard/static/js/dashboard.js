@@ -350,7 +350,10 @@
 
         // Voltage & Battery
         const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const batteryPercent = clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        const batterySoc = telemetry.battery_soc ?? 0;
+        const batteryPercent = batterySoc > 0
+            ? clamp(batterySoc, 0, 100)
+            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
         addToHistory('voltage', vbat, timeStr);
         addToHistory('battery', batteryPercent, timeStr);
         state.charts.voltage.data.labels = [...state.history.timestamps];
@@ -427,6 +430,7 @@
         vbatVoltage: document.getElementById('vbatVoltage'),
         ibusCurrent: document.getElementById('ibusCurrent'),
         isolCurrent: document.getElementById('isolCurrent'),
+        obcBatterySoc: document.getElementById('obcBatterySoc'),
         
         latitude: document.getElementById('latitude'),
         longitude: document.getElementById('longitude'),
@@ -821,8 +825,11 @@ function initWebSocket() {
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
 
-        // Calculate battery percentage (assume 3.0V-4.2V range)
-        const batteryPercent = clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        // Battery SoC: use Coulomb-counted value if available, else voltage inference
+        const batterySoc = telemetry.battery_soc ?? 0;
+        const batteryPercent = batterySoc > 0
+            ? clamp(batterySoc, 0, 100)
+            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
         
         elements.batteryFill.style.width = `${batteryPercent}%`;
         elements.batteryText.textContent = `${formatNumber(batteryPercent, 0)}%`;
@@ -832,6 +839,16 @@ function initWebSocket() {
         elements.vbatVoltage.textContent = `${formatNumber(vbat, 2)} V`;
         elements.ibusCurrent.textContent = `${formatNumber(ibus, 0)} mA`;
         elements.isolCurrent.textContent = `${formatNumber(isol, 0)} mA`;
+
+        // OBC battery SoC (real hardware value, if available)
+        const obcSoc = telemetry.obc_battery_soc ?? 0;
+        if (elements.obcBatterySoc) {
+            if (obcSoc > 0) {
+                elements.obcBatterySoc.textContent = `${formatNumber(obcSoc, 0)}%`;
+            } else {
+                elements.obcBatterySoc.textContent = '--%';
+            }
+        }
     }
 
     function updateGPS(telemetry) {
@@ -1079,6 +1096,11 @@ function addLogEntry(telemetry, animate) {
         const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
+        const detailBatterySoc = telemetry.battery_soc ?? 0;
+        const detailBatteryPct = detailBatterySoc > 0
+            ? clamp(detailBatterySoc, 0, 100)
+            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        const detailObcSoc = telemetry.obc_battery_soc ?? 0;
         html += `
             <div class="detail-section">
                 <div class="detail-section-title">Power</div>
@@ -1097,6 +1119,14 @@ function addLogEntry(telemetry, animate) {
                 <div class="detail-row">
                     <span class="detail-key">I SOL</span>
                     <span class="detail-value">${formatNumber(isol, 0)} mA</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">Sim Bat</span>
+                    <span class="detail-value">${formatNumber(detailBatteryPct, 0)}%</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-key">OBC Bat</span>
+                    <span class="detail-value">${detailObcSoc > 0 ? formatNumber(detailObcSoc, 0) + '%' : '--%'}</span>
                 </div>
             </div>
         `;
@@ -1171,7 +1201,10 @@ function addLogEntry(telemetry, animate) {
     function checkAlerts(telemetry) {
         const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
         const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const batteryPercent = clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        const batterySoc = telemetry.battery_soc ?? 0;
+        const batteryPercent = batterySoc > 0
+            ? clamp(batterySoc, 0, 100)
+            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
         
         // Temperature alerts
         const tempPanel = document.querySelector('.temp-panel');

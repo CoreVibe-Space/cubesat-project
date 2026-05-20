@@ -1,14 +1,14 @@
 """HC12 protocol parser for telemetry dashboard.
 
 This module provides:
-1. HC12Telemetry dataclass with 18 parsed fields + 2 derived fields
+1. HC12Telemetry dataclass with 19 parsed fields + 2 derived fields
 2. CRC8 validation (polynomial 0x07)
 3. HC12Parser class for parsing JSON packets with [JSON] prefix
 4. Error handling with metrics tracking
 
 Packet format:
 [JSON]{"ts":1777141445,"m":2,"a":[r,p,y],"t":25.5,"h":60,"l":50000,
-       "g":[lat,lon,alt],"v":1,"s":8,"p":[v,i,p],"sx":0.8,"sy":0.6,"f":35,"c":"A3"}
+       "g":[lat,lon,alt],"v":1,"s":8,"p":[v,i,p],"sx":0.8,"sy":0.6,"sol":185,"bat":85,"f":35,"c":"A3"}
 
 Fields:
 - ts: uint32 - Timestamp (ms since boot)
@@ -23,6 +23,8 @@ Fields:
 - p: int,int,int - V[mV],I[mA],P[mW]
 - sx: float - Sun X
 - sy: float - Sun Y
+- sol: uint16 - Solar current [mA]
+- bat: uint8 - Battery SoC [0-100%]
 - f: uint8 - Flags
 - c: hex - CRC8 (polynomial 0x07)
 """
@@ -73,7 +75,7 @@ class CRCError(Exception):
 
 @dataclass
 class HC12Telemetry:
-    """HC12 telemetry dataclass with 18 fields + 2 derived.
+    """HC12 telemetry dataclass with 19 fields + 2 derived.
     
     Fields:
         - timestamp (ts): uint32 - Timestamp (ms since boot)
@@ -94,6 +96,8 @@ class HC12Telemetry:
         - power (p[2]): Total power [mW]
         - sun_sensor_x (sx): Sun sensor X (0-1)
         - sun_sensor_y (sy): Sun sensor Y (0-1)
+        - solar_current (sol): Solar panel current [mA]
+        - battery_soc (bat): Battery state of charge [0-100%]
         - flags (f): Status flags
         - crc8 (c): CRC8 checksum
         
@@ -122,6 +126,7 @@ class HC12Telemetry:
     flags: int = 0
     crc8: int = 0
     solar_current: int = 0
+    battery_soc: int = 0
     
     # Internal computed CRC for validation
     _computed_crc: int = field(default=0, repr=False)
@@ -159,6 +164,7 @@ class HC12Telemetry:
             'power': self.power,
             'power_total': self.power_total,
             'isol_current': self.solar_current,
+            'battery_soc': self.battery_soc,
             'sun_sensor_x': self.sun_sensor_x,
             'sun_sensor_y': self.sun_sensor_y,
             'flags': self.flags,
@@ -271,6 +277,7 @@ class HC12Parser:
             sun_sensor_y=data.get('sy', 0.0),
             flags=data.get('f', 0),
             solar_current=data.get('sol', 0),
+            battery_soc=data.get('bat', 0),
             crc8=provided_crc,
             _computed_crc=computed_crc,
             _crc_matched=crc_matched,

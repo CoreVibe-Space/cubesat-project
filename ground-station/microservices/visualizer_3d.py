@@ -38,6 +38,7 @@ class TelemetryData:
     mode: str = "UNKNOWN"
     temperature: float = 0.0
     battery_voltage: float = 0.0
+    battery_soc: float = 0.0
     solar_current: float = 0.0
     cpu_usage: float = 0.0
     memory_usage: float = 0.0
@@ -165,6 +166,7 @@ class Visualizer3D:
                 mode=payload.get("mode", "UNKNOWN"),
                 temperature=payload.get("temperature", 0.0),
                 battery_voltage=payload.get("battery_voltage", 0.0),
+                battery_soc=payload.get("battery_soc", 0.0),
                 solar_current=payload.get("solar_current", 0.0),
                 cpu_usage=payload.get("cpu_usage", 0.0),
                 memory_usage=payload.get("memory_usage", 0.0),
@@ -489,11 +491,27 @@ class Visualizer3D:
         receive_thread.start()
 
         frame_time = 1.0 / self.config.update_fps
+        last_print = 0.0
         while self._running:
             try:
                 self._update_visualization()
             except Exception as e:
                 self.logger.debug(f"Update error: {e}")
+            
+            # Print status every second
+            now = time.time()
+            if now - last_print >= 1.0:
+                bat_pct = int(self._telemetry.battery_soc * 100)
+                self.logger.info(
+                    f"State: {self._telemetry.obc_state:10} | "
+                    f"Temp: {self._telemetry.temperature:5.1f}°C | "
+                    f"Vbat: {self._telemetry.battery_voltage:.2f}V | "
+                    f"Bat: {bat_pct:3d}% | "
+                    f"Lat: {self._orbital_state.latitude:7.2f}° | "
+                    f"Lon: {self._orbital_state.longitude:7.2f}°"
+                )
+                last_print = now
+            
             time.sleep(frame_time)
 
     def stop(self) -> None:

@@ -1,10 +1,11 @@
 """Tests for HC12 protocol parser (telemetry dashboard).
 
 These tests validate:
-1. HC12Telemetry dataclass with 18 fields + 2 derived fields
+1. HC12Telemetry dataclass with 19 fields + 2 derived fields
 2. CRC8 validation (polynomial 0x07)
 3. HC12Parser class parsing JSON packets with [JSON] prefix
 4. Error handling with metrics tracking
+5. Battery SoC field (bat) parsing and defaults
 """
 import json
 import pytest
@@ -23,7 +24,7 @@ class TestHC12TelemetryDataclass:
     """Task 1: HC12Telemetry dataclass with 18 fields + 2 derived."""
 
     def test_hc12_telemetry_has_all_fields(self):
-        """All 18 fields should be present in the dataclass."""
+        """All 19 fields should be present in the dataclass."""
         fields = HC12Telemetry.__dataclass_fields__.keys()
         expected_fields = [
             'timestamp',
@@ -46,13 +47,15 @@ class TestHC12TelemetryDataclass:
             'sun_sensor_y',
             'flags',
             'crc8',
+            'solar_current',
+            'battery_soc',
         ]
         
         for field in expected_fields:
             assert field in fields, f"Missing field: {field}"
         
-        # Should have 21 fields (19 public + 2 internal for CRC tracking)
-        assert len(fields) == 23
+        # Should have 22 public + 2 internal for CRC tracking
+        assert len(fields) == 24
 
     def test_hc12_telemetry_derived_fields(self):
         """power_total and is_valid should be derived properties."""
@@ -210,6 +213,110 @@ class TestCRC8Validation:
         payload = '{"ts":100,"m":0}'
         result = _crc8(payload.encode('ascii'))
         assert isinstance(result, int)
+
+
+class TestBatterySocField:
+    """Tests for battery_soc field (bat) in HC12 protocol."""
+
+    def test_battery_soc_defaults_to_zero(self):
+        """battery_soc should default to 0 when bat field is absent."""
+        t = HC12Telemetry(
+            timestamp=1000, mission_phase=0,
+            attitude_roll=0, attitude_pitch=0, attitude_yaw=0,
+            temperature=0, humidity=0, lux=0,
+            gps_lat=0, gps_lon=0, gps_alt=0,
+            gps_valid=0, satellites=0,
+            voltage=0, current=0, power=0,
+            sun_sensor_x=0, sun_sensor_y=0,
+            flags=0, crc8=0,
+            solar_current=0,
+        )
+        assert t.battery_soc == 0
+
+    def test_battery_soc_accepts_value(self):
+        """battery_soc should accept a value."""
+        t = HC12Telemetry(
+            timestamp=1000, mission_phase=0,
+            attitude_roll=0, attitude_pitch=0, attitude_yaw=0,
+            temperature=0, humidity=0, lux=0,
+            gps_lat=0, gps_lon=0, gps_alt=0,
+            gps_valid=0, satellites=0,
+            voltage=0, current=0, power=0,
+            sun_sensor_x=0, sun_sensor_y=0,
+            flags=0, crc8=0,
+            solar_current=0,
+            battery_soc=85,
+        )
+        assert t.battery_soc == 85
+
+    def test_battery_soc_in_to_dict(self):
+        """to_dict() should include battery_soc key."""
+        t = HC12Telemetry(
+            timestamp=1000, mission_phase=0,
+            attitude_roll=0, attitude_pitch=0, attitude_yaw=0,
+            temperature=0, humidity=0, lux=0,
+            gps_lat=0, gps_lon=0, gps_alt=0,
+            gps_valid=0, satellites=0,
+            voltage=0, current=0, power=0,
+            sun_sensor_x=0, sun_sensor_y=0,
+            flags=0, crc8=0,
+            solar_current=0,
+            battery_soc=85,
+        )
+        d = t.to_dict()
+        assert 'battery_soc' in d
+        assert d['battery_soc'] == 85
+
+    def test_parser_parses_bat_field(self):
+        """Parser should extract bat field from JSON."""
+        parser = HC12Parser()
+        packet = '[JSON]{"ts":100,"m":3,"a":[0,0,0],"t":25,"h":50,"l":0,' \
+                 '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,' \
+                 '"bat":85,"f":0,"c":"00"}'
+        result = parser.parse(packet)
+        assert result is not None
+        assert result.battery_soc == 85
+
+    def test_parser_legacy_packet_no_bat(self):
+        """Parser should default battery_soc to 0 when bat field absent."""
+        parser = HC12Parser()
+        packet = '[JSON]{"ts":100,"m":3,"a":[0,0,0],"t":25,"h":50,"l":0,' \
+                 '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":185,' \
+                 '"f":0,"c":"00"}'
+        result = parser.parse(packet)
+        assert result is not None
+        assert result.battery_soc == 0
+
+    def test_parser_bat_field_boundaries(self):
+        """Parser should handle bat=0 and bat=100 correctly."""
+        parser = HC12Parser()
+
+        # bat=0
+        p0 = '[JSON]{"ts":1,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,' \
+              '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,' \
+              '"bat":0,"f":0,"c":"00"}'
+        r0 = parser.parse(p0)
+        assert r0 is not None
+        assert r0.battery_soc == 0
+
+        # bat=100
+        p100 = '[JSON]{"ts":2,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,' \
+                '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,' \
+                '"bat":100,"f":0,"c":"00"}'
+        r100 = parser.parse(p100)
+        assert r100 is not None
+        assert r100.battery_soc == 100
+
+    def test_parser_bat_and_sol_coexist(self):
+        """bat and sol fields should coexist without conflict."""
+        parser = HC12Parser()
+        packet = '[JSON]{"ts":1,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,' \
+                 '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":185,' \
+                 '"bat":75,"f":0,"c":"00"}'
+        result = parser.parse(packet)
+        assert result is not None
+        assert result.battery_soc == 75
+        assert result.solar_current == 185
 
 
 class TestHC12Parser:
