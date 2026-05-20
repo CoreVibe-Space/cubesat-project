@@ -441,49 +441,31 @@ class TelemetryBridge:
     def _forward_hil_to_dashboard(self, hil_data: Dict[str, Any]) -> None:
         """Convert HIL telemetry to HC-12 format and forward.
         
-        Now supports canonical fields (priority) and legacy fields (fallback).
+        Data is already canonical (from transform_to_canonical).
+        Uses canonical field names directly — no legacy fallbacks.
         """
         if _crc8 is None:
             self.logger.error("CRC8 function not available, cannot forward HIL")
             return
         
-        # Read CANONICAL fields if available (from transform_to_canonical)
-        # Otherwise fallback to legacy field names
-        if "attitude_deg" in hil_data:
-            attitude = hil_data["attitude_deg"]
-        else:
-            # Legacy: convert rad to deg
-            att_rad = hil_data.get("attitude_rad", [0, 0, 0])
-            attitude = [
-                att_rad[0] * RAD_TO_DEG,
-                att_rad[1] * RAD_TO_DEG,
-                att_rad[2] * RAD_TO_DEG,
-            ]
-        
-        # Timestamp: use canonical source timestamp
-        timestamp = hil_data.get("timestamp_ms", hil_data.get("timestamp", 0))
-        
-        # Mission phase: canonical field (priority) or legacy mode
-        mission_phase = hil_data.get("mission_phase", hil_data.get("mode", 0))
-        
         packet_data = {
-            "ts": timestamp,
-            "m": mission_phase,
-            "a": attitude,
-            "t": round(hil_data.get("temperature", hil_data.get("temp", 25.0)), 1),
+            "ts": hil_data.get("timestamp_ms", 0),
+            "m": hil_data.get("mission_phase", "UNKNOWN"),
+            "a": hil_data.get("attitude_deg", [0.0, 0.0, 0.0]),
+            "t": round(hil_data.get("temperature", 25.0), 1),
             "h": round(hil_data.get("humidity", 50.0), 1),
             "l": round(hil_data.get("lux", 0.0), 0),
             "g": [
-                hil_data.get("latitude", hil_data.get("gps_lat", 0.0)),
-                hil_data.get("longitude", hil_data.get("gps_lon", 0.0)),
-                hil_data.get("altitude", 0.0)
+                hil_data.get("latitude", 0.0),
+                hil_data.get("longitude", 0.0),
+                hil_data.get("altitude", 0.0),
             ],
-            "v": 1 if hil_data.get("gps_fix", hil_data.get("gps_valid", 0)) else 0,
+            "v": 1 if hil_data.get("gps_fix", 0) else 0,
             "s": 0,
             "p": [
-                hil_data.get("bus_voltage", hil_data.get("voltage", 3300)),
+                hil_data.get("bus_voltage", 3300),
                 hil_data.get("current", 500),
-                hil_data.get("power", 1650)
+                hil_data.get("power", 1650),
             ],
             "sx": round(hil_data.get("sun_x", 0.5), 2),
             "sy": round(hil_data.get("sun_y", 0.5), 2),
@@ -523,7 +505,8 @@ class TelemetryBridge:
 def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
         """Convert OBC telemetry to HC-12 JSON string format.
         
-        Now supports CANONICAL fields (priority) and legacy fields (fallback).
+        Data is already canonical (from transform_to_canonical).
+        Uses canonical field names directly — no legacy fallbacks.
         Per telemetry-flow-fix spec: single transformation path.
         """
         # Import CRC8 from HIL protocol module
@@ -532,18 +515,13 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'hil', 'cubesat-hil'))
         from protocol_hc12 import _crc8
         
-        # Timestamp: canonical field (priority) or compute from source
-        if "timestamp_ms" in obc_data:
-            timestamp_ms = obc_data["timestamp_ms"]
-        else:
-            timestamp_ms = int((time.time() - self._start_time) * 1000) % (86400 * 1000)
+        # Timestamp: canonical field
+        timestamp_ms = obc_data.get("timestamp_ms",
+            int((time.time() - self._start_time) * 1000) % (86400 * 1000))
         
-        # Mission phase: canonical field (priority) or legacy obc_state
-        if "mission_phase" in obc_data:
-            # Already canonical - use directly
-            mission_phase = obc_data["mission_phase"]
-        else:
-            # Legacy: Map OBC state to flight mode
+        # Mission phase: canonical field (may be string → convert to int for HC-12)
+        mission_phase_raw = obc_data.get("mission_phase", "UNKNOWN")
+        if isinstance(mission_phase_raw, str):
             state_map = {
                 "boot": OBCState.BOOT,
                 "safe": OBCState.SAFE,
@@ -551,67 +529,44 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
                 "nominal": OBCState.NOMINAL,
                 "critical": OBCState.CRITICAL,
                 "off": OBCState.OFF,
+                "UNKNOWN": OBCState.BOOT,
             }
-            obc_state = obc_data.get("obc_state", "boot")
-            mission_phase = state_map.get(obc_state, OBCState.BOOT)
-        
-        # Attitude: canonical field (priority, already deg) or legacy rad
-        if "attitude_deg" in obc_data:
-            attitude = obc_data["attitude_deg"]
+            mission_phase = state_map.get(mission_phase_raw.lower(), OBCState.BOOT)
         else:
-            # Legacy: convert rad/s to degrees
-            sensors = obc_data.get("sensors", {})
-            imu_gyro = sensors.get("imu_gyro", [0, 0, 0])
-            attitude = [
-                imu_gyro[0] * RAD_TO_DEG,
-                imu_gyro[1] * RAD_TO_DEG,
-                imu_gyro[2] * RAD_TO_DEG,
-            ]
+            mission_phase = mission_phase_raw
         
-        # Get sensor data for legacy fields
-        sensors = obc_data.get("sensors", {})
+        # Attitude: canonical field (already in degrees)
+        attitude = obc_data.get("attitude_deg", [0.0, 0.0, 0.0])
         
-        # Temperature: canonical or legacy
-        temperature = obc_data.get("temperature", sensors.get("temperature", 20.0))
+        # Temperature: canonical field
+        temperature = obc_data.get("temperature", 20.0)
         
-        # Humidity: canonical or legacy (simulated)
+        # Humidity: canonical field (simulated if missing)
         humidity = obc_data.get("humidity", 50.0 + 10.0 * (temperature - 20.0))
         
-        # Sun sensor: canonical fields (priority) or legacy sensors
-        sun_x = obc_data.get("sun_x", sensors.get("sun_sensor", [0.5, 0.5, 0.5])[0])
-        sun_y = obc_data.get("sun_y", sensors.get("sun_sensor", [0.5, 0.5, 0.5])[1])
+        # Sun sensor: canonical fields
+        sun_x = obc_data.get("sun_x", 0.5)
+        sun_y = obc_data.get("sun_y", 0.5)
         
         # Lux (from sun sensor intensity)
         lux = sun_x * 100000
         
-        # Power (voltage in mV, current in mA)
-        # Try canonical fields first, then legacy sensors
-        if "bus_voltage" in obc_data:
-            voltage = int(obc_data["bus_voltage"])
-        else:
-            voltage = int(sensors.get("voltage", 3.3) * 1000)  # V → mV
-        
-        if "current" in obc_data:
-            current = int(obc_data["current"])
-        else:
-            current = int(sensors.get("current", 500))  # already mA
-        
-        if "power" in obc_data:
-            power = int(obc_data["power"])
-        else:
-            power = int(voltage * current / 1000)  # mW
+        # Power: canonical fields (voltage in mV, current in mA)
+        voltage = int(obc_data.get("bus_voltage", 3300))
+        current = int(obc_data.get("current", 500))
+        power = int(obc_data.get("power", voltage * current // 1000))
         
         # Flags (bit mask)
         flags = 0
-        if sensors.get("imu_accel"): flags |= 0x01  # IMU valid
+        if obc_data.get("imu_valid", False): flags |= 0x01  # IMU valid
         if temperature > 0: flags |= 0x02  # temp valid
         flags |= 0x10  # RTC valid (simulated)
         
-        # GPS (not available in OBC sim, use 0)
-        gps_lat = 0.0
-        gps_lon = 0.0
-        gps_alt = 0.0
-        gps_fix = 0
+        # GPS
+        gps_lat = obc_data.get("latitude", 0.0)
+        gps_lon = obc_data.get("longitude", 0.0)
+        gps_alt = obc_data.get("altitude", 0.0)
+        gps_fix = 1 if obc_data.get("gps_fix", False) else 0
         satellites = 0
         
         # Build packet without CRC

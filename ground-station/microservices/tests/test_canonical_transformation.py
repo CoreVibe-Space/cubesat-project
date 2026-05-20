@@ -140,14 +140,61 @@ class TestCanonicalTransformation(unittest.TestCase):
         
         self.assertEqual(result["timestamp_ms"], test_ts)
 
-    def test_missing_field_fallback(self):
-        """Missing fields should use defaults."""
-        input_data = {}
+    def test_missing_field_defaults_to_unknown(self):
+        """Missing flight_mode/mission_phase defaults to UNKNOWN.
         
+        GIVEN: no flight_mode or mission_phase
+        WHEN: Bridge processes
+        THEN: output has mission_phase: "UNKNOWN"
+        """
+        input_data = {}
         result = transform_to_canonical(input_data)
         
-        # Should have default mission_phase
-        self.assertIn("mission_phase", result)
+        self.assertEqual(result.get("mission_phase"), "UNKNOWN")
+
+    def test_attitude_zero_degrees(self):
+        """Zero attitude_rad converts to zero attitude_deg.
+        
+        GIVEN: attitude_rad: [0, 0, 0]
+        WHEN: Bridge processes
+        THEN: output has attitude_deg: [0.0, 0.0, 0.0]
+        """
+        input_data = {"attitude_rad": [0, 0, 0]}
+        result = transform_to_canonical(input_data)
+        
+        self.assertEqual(result["attitude_deg"], [0.0, 0.0, 0.0])
+
+    def test_timestamp_not_added_when_missing(self):
+        """Timestamp missing is optional (spec says MAY add).
+        
+        GIVEN: no timestamp_ms
+        WHEN: Bridge processes
+        THEN: timestamp_ms not required (MAY, not MUST)
+        """
+        input_data = {"flight_mode": "NOMINAL"}
+        result = transform_to_canonical(input_data)
+        
+        # Spec says MAY add timestamp — either behavior is compliant
+        # Current implementation does NOT add, which is valid
+        if "timestamp_ms" in result:
+            # Verify it's a reasonable recent timestamp
+            import time
+            self.assertGreater(result["timestamp_ms"], 1700000000000)
+        # else: also compliant — spec says MAY not MUST
+
+    def test_attitude_deg_passthrough(self):
+        """attitude_deg already in degrees passes through unchanged."""
+        input_data = {"attitude_deg": [45.0, -30.0, 90.0]}
+        result = transform_to_canonical(input_data)
+        
+        self.assertEqual(result["attitude_deg"], [45.0, -30.0, 90.0])
+
+    def test_mission_phase_passthrough(self):
+        """mission_phase already canonical passes through unchanged."""
+        input_data = {"mission_phase": "NOMINAL"}
+        result = transform_to_canonical(input_data)
+        
+        self.assertEqual(result["mission_phase"], "NOMINAL")
 
 
 if __name__ == "__main__":
