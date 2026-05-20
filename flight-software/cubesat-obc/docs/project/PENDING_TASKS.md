@@ -1,8 +1,8 @@
 # CubeSat OBC - Pending Tasks Document
 
 **Document ID:** PENDING_TASKS.md  
-**Version:** 2.1  
-**Last Updated:** 2026-03-23  
+**Version:** 2.2  
+**Last Updated:** 2026-04-24  
 **Status:** Active
 
 ---
@@ -111,6 +111,7 @@
 | PWM HAL (Torquers) | PWM HAL for magnetorquers (GPIO14/15/16) | Medium | 6h | ✅ Done |
 | RP2350 Flash Backend | Full RP2350 flash backend implementation | High | 8h | flash_backend_stub.c |
 | MC/DC Coverage | MC/DC coverage analysis for certification | High | 20h | Test completion |
+| **Sun Sensor Driver** | Dual-axis photodiode sun sensor on GPIO27/28 | **Done** | **4h** | ✅ Implemented in feat/sun-sensor-driver |
 
 ### 3.2 Phase 8 Effort Summary
 
@@ -172,23 +173,20 @@
 | Issue ID | Title | Severity | Status | Blocking |
 |----------|-------|----------|--------|----------|
 | OI-1 | Antenna mechanical design | Medium | Open | Deployment |
-| OI-3 | GPS UART0 conflict | High | Open | GPS subsystem |
-| OI-4 | Flash backend stub | High | Open | Data logging |
+| 2.1 | GPS UART0 conflict | High | ✅ Resolved | GPS subsystem - usar UART1 para debug, GPS en UART0 funciona |
+| 2.2 | Flash backend stub | High | Open | Data logging |
 | OI-5 | External watchdog GPIO20 | Medium | Open | Hardware |
 | OI-7 | TX PA efficiency concern | Medium | Open | Power budget |
-| OI-8 | Heap sizing (~82KB needed vs 60KB) | Critical | Open | Memory subsystem |
+| OI-8 | Heap sizing (~82KB needed vs 60KB) | Critical | ✅ Resolved (128 KB) | Memory subsystem |
 
 ### 5.1 Critical Issues Detail
 
-#### OI-8: Heap Sizing
-**Issue:** Heap allocation insufficient for RP2350  
-**Current:** 60KB heap  
-**Required:** ~82KB heap  
-**Impact:** Memory allocation failures, potential crashes  
-**Resolution Path:**
-1. Review heap allocation in FreeRTOS config
-2. Adjust linker script for RP2350
-3. Verify with stress testing
+#### OI-8: Heap Sizing ✅ RESOLVED
+**Issue:** Heap allocation insufficient for RP2350 — resolved in phase7-payload merge  
+**Before:** 60KB heap (was insufficient for 8 tasks + CSP)  
+**Now:** `configTOTAL_HEAP_SIZE = 128 KB` (131072 bytes) in `config/FreeRTOSConfig.h`  
+**Required was:** ~82KB  
+**Status:** ✅ Resolved — 128 KB provides 56% margin above the 82 KB requirement
 
 ### 5.2 High Priority Issues
 
@@ -215,7 +213,7 @@
 
 | Issue | Description | Impact | Resolution |
 |-------|-------------|--------|------------|
-| Heap Configuration | 60KB vs 82KB required | Critical | Update FreeRTOS/ linker config for RP2350 |
+| Heap Configuration | ✅ Resolved — 128 KB configured (was 60 KB vs 82 KB required) | None | `configTOTAL_HEAP_SIZE = 131072` in FreeRTOSConfig.h |
 
 ### 6.2 Driver Status
 
@@ -224,15 +222,60 @@
 | Camera Driver | Deferred | Awaiting camera hardware selection |
 | External Storage | Pending | W25Qxx integration pending |
 | HMC5883L Driver | Partial | Stub implementation, I2C not implemented |
+| GPS Driver | ✅ Complete | 11 comandos, API por valor, stats, HDOP |
+| **Sun Sensor** | **✅ Complete** | Dual-axis photodiode on GPIO27/28 |
 
 ### 6.3 Hardware Dependencies
 
 | Component | Status | Notes |
 |-----------|--------|-------|
 | Magnetometer | Discontinued | HMC5883L discontinued, migrate to LIS3MDL |
-| GPS Module | Working | UART0 conflict needs resolution |
+| GPS Module | Working ✅ | UART0, comandos CSP/UART implementados |
 | External Flash | Pending | W25Qxx integration pending |
 | External Watchdog | Pending | GPIO20 connection pending |
+
+---
+
+## 7. Command Interface (CSP + UART)
+
+### 7.1 Implemented Commands - Phase 1 & 2
+
+#### UART Text Commands (via HC-12)
+
+| Command | Description | Example Response |
+|---------|-------------|-------------------|
+| `REBOOT` | Reiniciar sistema | `REBOOT OK` |
+| `STATUS` | Estado general del sistema | `SYSTEM: mode=NOMINAL energy=NOMINAL imu=OK temp=OK mag=FAIL` |
+| `GPS` | Estado del GPS + stats | `GPS: v=1 lat=-34.78047 lon=-58.28801 alt=21.6 s=7 hdop=1.1` |
+| `FAULTS` | Estado de faults | `FAULTS: OK` |
+| `RESETGPS` | Resetear contadores GPS | `RESET GPS OK` |
+| `HELP` | Lista de comandos | `COMMANDS: REBOOT|STATUS|...` |
+
+#### CSP Commands (port 20)
+
+| CMD_ID | Command | Payload In | Payload Out | Description |
+|--------|---------|------------|-------------|-------------|
+| 1 | CMD_ECHO | text (max 32) | text echo | Echo test |
+| 2 | CMD_REBOOT | none | none | Reiniciar sistema |
+| 3 | CMD_SET_MODE | mode (1 byte) | result | Cambiar modo de vuelo |
+| 4 | CMD_PAYLOAD_CAPTURE | none | none | Capturar imagen |
+| 5 | CMD_GPS_STATUS | none | 21 bytes | Estado del GPS |
+| 6 | CMD_STATUS | none | 7 bytes | Estado del sistema |
+| 7 | CMD_FAULT_LIST | none | variable | Listar faults activos |
+| 8 | CMD_TELEMETRY_REQ | none | none | Forzar telemetry |
+| 9 | CMD_LOG_DUMP | count (1-16) | count | Dump de eventos |
+| 10 | CMD_SENSOR_RESET | sensor_id | result | Resetear sensor (0-3) |
+| 11 | CMD_GPS_RESET_STATS | none | 1 | Resetear stats GPS |
+
+### 7.2 GPS Driver Features
+
+- Ring buffer con ISR + task (arquitectura correcta)
+- Parser NMEA con checksum verification
+- Soporte para $GPGGA y $GPRMC
+- HDOP parsing
+- GpsStats_t con contadores (sentences, checksum_errors, fixes_valid, etc.)
+- API por valor `gps_get_last_fix(GpsFix_t *out)` (thread-safe)
+- Timeout en mutex (100ms) para evitar deadlocks
 
 ---
 
@@ -296,6 +339,51 @@ OI-8 (Heap Sizing)
 | 1.9 | 2026-03-21 | System | ITP-OBC-001 (Integration Test Plan) and ATP-OBC-001 (Acceptance Test Procedure) created |
 | 2.0 | 2026-03-21 | System | FMEA-OBC-001 (Hardware FMEA) and FMEA-OBC-002 (Software FMEA) completed |
 | 2.1 | 2026-03-23 | System | ADCS-SIM-001, OPS-OBC-001, FRR-OBC-001 marked as done |
+| 2.2 | 2026-04-24 | System | Sun sensor driver implemented - dual-axis photodiode on GPIO27/28, feat/sun-sensor-driver branch |
+
+---
+
+## 7. Backlog Features
+
+| Feature | Description | Priority | Status |
+|---------|-------------|----------|--------|
+| UART telemetry dump command | Add `DUMP` or `TELEMETRY` text command to read telemetry records from W25Q64 flash via UART (currently only CSP `CMD_TELEMETRY_DUMP` implemented) | Low | Backlog |
+| Auto FM_BOOT Transition | Implement deployment timer (30 min) to automatically transition FM_BOOT → FM_DETUMBLE → FM_NOMINAL without manual command | Medium | Backlog |
+| EPS init correction | EPS monitor must report faults if battery voltage is critical at startup, without waiting for first tick | Medium | Backlog |
+
+---
+
+## 8. Implementation Notes: Auto Flight Transition
+
+### 8.1 Mode Auto-Transition (FM_BOOT → FM_DETUMBLE → FM_NOMINAL)
+
+In a real CubeSat mission, the satellite must remain inactive (except for critical tasks) for a mandatory period (typically 30 or 45 minutes) after P-POD deployment before turning on high-power transmitters or actuators.
+
+**Files to modify:**
+
+- `src/obc_main.c`: Add timer in `[ALIVE]` loop of `vStartupTask`
+- Count elapsed time (uptime)
+- After `DEPLOYMENT_DELAY_MS` (e.g., 30 minutes):
+  - Evaluate angular rates (gyroscope)
+  - If rotation > threshold → `fmm_request_transition(FM_DETUMBLE)`
+  - If stable → `fmm_request_transition(FM_NOMINAL)`
+
+### 8.2 EPS Startup Fault Reporting
+
+FMM needs to know if the satellite powered on with critical voltage.
+
+**File to modify:**
+
+- `src/services/eps/eps_monitor.c`: In `eps_monitor_init()`, after evaluating battery state, force fault if state is not NOMINAL
+
+```c
+// After compute_energy_state()
+if (g_snapshot.state != ENERGY_NOMINAL) {
+    handle_state_change(ENERGY_NOMINAL, g_snapshot.state);
+}
+```
+
+*Note: If connected via USB (VBUS active), this check could be bypassed for laboratory development.*
 
 ---
 

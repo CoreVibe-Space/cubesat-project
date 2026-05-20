@@ -7,7 +7,7 @@ if(NOT PICO_BUILD)
         host_spi_gpio_stubs.c
     )
     target_include_directories(test_i2c_mock PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
-    target_link_libraries(test_i2c_mock drivers_lib core_lib)
+        target_link_libraries(test_i2c_mock tasks_lib drivers_lib core_lib csp watchdog_hal_lib m)
     add_test(NAME i2c_mock_test COMMAND test_i2c_mock)
 
     # PR-25 gate: T-FMS-01 — CRITICAL fault forces FM_SAFE end-to-end.
@@ -50,7 +50,7 @@ if(NOT PICO_BUILD)
     target_include_directories(test_safe_trigger PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     )
-    target_link_libraries(test_safe_trigger m)
+    target_link_libraries(test_safe_trigger wcet_lib m)
     add_test(NAME safe_trigger_test COMMAND test_safe_trigger)
     
     # WP-7.8: Payload Integration Test
@@ -67,7 +67,7 @@ if(NOT PICO_BUILD)
     target_include_directories(test_payload_integration PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     )
-    target_link_libraries(test_payload_integration m)
+    target_link_libraries(test_payload_integration wcet_lib m)
     add_test(NAME payload_integration_test COMMAND test_payload_integration)
 
 else()

@@ -75,6 +75,44 @@ int hmc5883l_read(float field_uT[3])
   return 0;
 }
 
+/* BH1750 stub — returns false so lux_available is not set */
+// NOLINTNEXTLINE(readability-non-const-parameter)
+bool bh1750_read(float *lux)
+{
+  (void)lux;
+  return false;
+}
+
+/* INA219 stubs — return false so power_*_available is not set */
+#include "ina219.h"
+// NOLINTNEXTLINE(readability-non-const-parameter)
+bool ina219_read_power(ina219_data_t *data)
+{
+  (void)data;
+  return false;
+}
+// NOLINTNEXTLINE(readability-non-const-parameter)
+bool ina219_solar_read_power(ina219_data_t *data)
+{
+  (void)data;
+  return false;
+}
+
+/* IMU calibration stubs — no-op for host tests */
+#include "drivers/imu/imu_calib.h"
+void imu_calib_collect(const float accel_g[3], const float gyro_dps[3])
+{
+  (void)accel_g;
+  (void)gyro_dps;
+}
+
+void imu_calib_apply_accel(const float accel_raw[3], float accel_cal[3])
+{
+  accel_cal[0] = accel_raw[0];
+  accel_cal[1] = accel_raw[1];
+  accel_cal[2] = accel_raw[2];
+}
+
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */

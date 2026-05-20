@@ -56,20 +56,42 @@ The CubeSat On-Board Computer (OBC) is a modular, real-time flight software syst
 |-------------------------|--------------|----------------|----------------------|---------------------|
 | **MPU-6050 (IMU)**      | SDA          | GPIO4          | 6                    | I2C0 SDA (see config.h) |
 |                         | SCL          | GPIO5          | 7                    | I2C0 SCL            |
-|                         | VCC          | 3V3            | 36 or 39             | Power               |
-|                         | GND          | GND            | 3, 8, 13, ...        | Ground              |
-| **HMC5883L (Magnet.)**  | SDA          | GPIO4          | 6                    | I2C0 SDA            |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
+| **HMC5883L/QMC5883L (Magnet.)** | SDA          | GPIO4          | 6                    | I2C0 SDA            |
 |                         | SCL          | GPIO5          | 7                    | I2C0 SCL            |
-|                         | VCC          | 3V3            | 36 or 39             | Power               |
-|                         | GND          | GND            | 3, 8, 13, ...        | Ground              |
-| **GPS (NEO-7M)**       | TX           | GPIO4          | 6                    | UART1 RX (Pico)     |
-|                         | RX           | GPIO5          | 7                    | UART1 TX (Pico)     |
-|                         | VCC          | 3V3            | 36 or 39             | Power               |
-|                         | GND          | GND            | 3, 8, 13, ...        | Ground              |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
+| **BH1750 (Light)**     | SDA          | GPIO4          | 6                    | I2C0 SDA            |
+|                         | SCL          | GPIO5          | 7                    | I2C0 SCL            |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
+|                         | ADDR         | GND            | 38                   | Address 0x23 (default) |
+| **DS3231 (RTC)**       | SDA          | GPIO4          | 6                    | I2C0 SDA (shared)   |
+|                         | SCL          | GPIO5          | 7                    | I2C0 SCL (shared)   |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
+|                         | VBAT         | -              | -                    | CR2032 battery backup |
+| **INA219 (Power)**      | SDA          | GPIO4         | 6                    | I2C0 SDA (shared)   |
+|                         | SCL          | GPIO5         | 7                    | I2C0 SCL (shared)   |
+|                         | VCC          | 3V3           | 36                   | Power               |
+|                         | GND          | GND           | 38                   | Ground              |
+|                         | Vin+         | -             | -                    | VSYS entrada (pin 39, antes de shunt) |
+|                         | Vin-         | -             | -                    | VSYS carga (después de shunt) |
+| **GPS (NEO-7M)**       | TX           | GPIO1          | 7                    | UART0 RX (Pico)     |
+|                         | RX           | GPIO0          | 6                    | UART0 TX (Pico)     |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
+| **W25Q64 (Flash)**    | DI (MOSI)    | GPIO19         | 24                   | SPI0 MOSI           |
+|                         | DO (MISO)    | GPIO16         | 21                   | SPI0 MISO           |
+|                         | CLK          | GPIO18         | 24                   | SPI0 Clock          |
+|                         | CS           | GPIO7          | 29                   | Chip Select         |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
 | **HC-12/Si4463 (Radio)**| TX           | GPIO5          | 7                    | UART1 RX (Pico)     |
 |                         | RX           | GPIO4          | 6                    | UART1 TX (Pico)     |
-|                         | VCC          | 3V3            | 36 or 39             | Power               |
-|                         | GND          | GND            | 3, 8, 13, ...        | Ground              |
+|                         | VCC          | 3V3            | 36                   | Power               |
+|                         | GND          | GND            | 38                   | Ground              |
 | **Battery Monitor**     | +Vbat        | GPIO26         | 31                   | ADC0                |
 | **Temp. Board**         | -            | GPIO27         | 32                   | ADC1 (onboard)      |
 | **External Watchdog**   | Kick         | GPIO20         | 26                   | Digital output      |
@@ -94,16 +116,23 @@ The CubeSat On-Board Computer (OBC) is a modular, real-time flight software syst
 
 ### 2. **Sensor Drivers** (`src/drivers/`)
 - **IMU Driver** (MPU6050): 6-DOF accelerometer + gyroscope via I2C
-- **Temperature Sensor**: TMP102 or onboard sensor readout
-- **Power Monitor**: Battery voltage via ADC
-- **Magnetometer Driver** — **EM baseline: HMC5883L (GY-271)**, I2C0 addr `0x1E`, ODR 75 Hz;
-  ⚠️ QMC5883L clone risk in GY-271 modules — verify IC markings before procurement;
-  used by EKF for yaw estimation via tilt-compensated update (`ekf_update_mag()`).
+- **Temperature/Humidity Sensor** (SHT31): I2C temperature + humidity with CRC-8 validation
+- **Light Sensor** (BH1750): Digital illuminance sensor via I2C (0x23 default, 0.5 lux resolution)
+- **RTC** (DS3231): Real-time clock with battery backup via I2C (0x68, ±2 ppm accuracy)
+- **Power Monitor** (INA219): High-side current/power sensor via I2C (0x40, 0.1 ohm shunt, ±2% accuracy)
+- **Battery Monitor**: Battery voltage via ADC (GPIO26)
+- **Magnetometer Driver** — **EM baseline: QMC5883L (clone)** detected at I2C addr `0x2C`;
+  driver auto-detects HMC5883L (0x1E) or QMC5883L (0x0D/0x2C).
   **CDR/FM candidate: LIS3MDL** (STMicroelectronics, I2C0 addr `0x1C` SA0=GND, ODR 80 Hz) —
   actively produced, new driver `lis3mdl.c` required (no backward compatibility with HMC5883L register map).
   Part selection locked per ACT-11 (SRR-OBC-001).
+- **Storage Driver** (W25Q64): SPI flash memory 8MB for persistent data logging
+  - Chip: Winbond W25Q64JV, SPI @ 1-10 MHz
+  - Features: Read, Write, Erase (sector/block/chip)
+  - CS pin: GPIO7
+  - Used for telemetry logs, event storage
 - **Design Rationale**: Hardware abstraction layer (HAL) pattern—easy to swap sensors
-- **Files**: `drivers/imu/mpu6050.c`, `drivers/mag/hmc5883l.c` [EM]; `drivers/mag/lis3mdl.c` [CDR scope, not yet created]
+- **Files**: `drivers/imu/mpu6050.c`, `drivers/env/sht31.c`, `drivers/light/bh1750.c`, `drivers/rtc/ds3231.c`, `drivers/mag/hmc5883l.c` [EM]; `drivers/mag/lis3mdl.c` [CDR scope, not yet created]; `drivers/payload/w25q64.c`
 
 ### 3. **Control System** (`src/control/`)
 - **EKF (7-State Quaternion)**: `x = [q0, q1, q2, q3, bx, by, bz]` — quaternion attitude + 3 gyro biases
@@ -141,7 +170,7 @@ The CubeSat On-Board Computer (OBC) is a modular, real-time flight software syst
 ### 6. **FreeRTOS Task Layer** (`src/tasks/`)
 | Task | Rate | Priority | Stack | Notes |
 |------|------|----------|-------|-------|
-| SensorRead | 10 Hz | IDLE+4 (4) | 2048 words | IMU + EKF fusion + temp |
+| SensorRead | 10 Hz | IDLE+4 (4) | 2048 words | IMU + EKF fusion + temp + humidity + light (BH1750) + RTC (1 Hz) |
 | AttitudeControl | 10 Hz | IDLE+3 (3) | 2048 words | LQR/PID dispatch + RK2 dynamics |
 | Telemetry | 1 Hz | IDLE+2 (2) | 2048 words | CSP packet TX |
 | Command | Event | IDLE+2 (2) | 2048 words | CSP port 20, uplink cmds |
@@ -326,12 +355,13 @@ See [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md) for requirements-to-tests m
 2. **Momentum Dumping**: Automated de-saturation strategy for reaction wheels.
 3. **Redundancy**: Dual-sensor voting, graceful degradation.
 4. **Safety**: Autonomous safe-mode, watchdog + supervised shutdown.
+5. **Light Sensor Navigation**: Use BH1750 for eclipse detection (lux < 10 = Earth shadow) and sun acquisition mode.
 
 ---
 
-**Last Updated**: 2026-03-20
+**Last Updated**: 2026-04-11
 **Author**: OBC Development Team
-**Status**: Phase 5 (Fault Management & Safety) Complete
+**Status**: Phase 9 — DS3231 RTC Added (BH1750 verified on hardware, pending RTC hardware verification)
 
 ### Documentation Discrepancies Fixed (2026-03-20)
 1. FreeRTOS SMP: **Single-core mode** (`configNUMBER_OF_CORES=1`), dual-core disabled pending boot stabilization

@@ -5,42 +5,33 @@
  * Pin mappings for Raspberry Pi Pico 2W OBC hardware.
  * RP2350 has 30 GPIO pins (GPIO0-GPIO29).
  *
- * Payload Bus Architecture (Phase 7):
- *   SPI0 (GPIO16/18/19) shared by RM3100 Magnetometer, Camera, microSD.
- *   UART0 (GPIO0/1) used by GPS NEO-6M/7M.
- *   UART1 (GPIO4/5) used by TT&C radio (CSP/KISS).
- *   ADC2  (GPIO28) used by Radiation Detector analog signal.
+ * === HARDWARE VERIFICATION COMPLETED (2026-04-08) ===
+ * 
+ * Verified working sensors:
+ * - MPU-6050/6500 IMU: I2C0 @ GPIO4/5 (0x68 / 0x70)
+ * - QMC5883L magnetometer: I2C0 @ GPIO4/5 (0x2C) — NOTE: module is QMC5883L clone, not HMC5883L
+ * - GPS NEO-6M/7M: UART0 @ GPIO0/1, 9600 baud
+ * - HC-12 radio: UART1 @ GPIO8/9, 9600 baud
+ * 
+ * NOT YET CONNECTED:
+ * - W25Q64 SPI Flash (GPIO7 CS)
+ * - OV2640 camera (SPI0)
+ * - Reaction wheels (PWM)
+ * - Magnetorquers (PWM)
  *
- * GPIO allocation summary:
+ * GPIO allocation summary (ACTUAL):
  *   GPIO0   UART0 TX  → GPS RX
  *   GPIO1   UART0 RX  ← GPS TX
- *   GPIO2   I2C1 SDA  (optional / future)
- *   GPIO3   PWM RW3   (moved from GPIO10 to free CAM_FIFO_RDY)
- *   GPIO4   UART1 TX  → TT&C TX
- *   GPIO5   UART1 RX  ← TT&C RX
- *   GPIO6   SPI CS    → RM3100 CS (active low)
- *   GPIO7   SPI CS    → microSD CS (active low)
- *   GPIO8   PWM RW1   (PWM4A)
- *   GPIO9   PWM RW2   (PWM4B)
- *   GPIO10  INT       ← Camera FIFO Ready
- *   GPIO11  INT       ← Magnetometer DRDY
- *   GPIO12  INT/PPS   ← GPS 1PPS
- *   GPIO13  INT       ← Radiation comparator
- *   GPIO14  SPI CS    → Camera CS (active low)
- *   GPIO15  OUT       → Camera RESET
- *   GPIO16  SPI0 MISO ← Payload bus
- *   GPIO17  OUT       → Magnetorquer X
- *   GPIO18  SPI0 SCK  → Payload bus
- *   GPIO19  SPI0 MOSI → Payload bus
- *   GPIO20  OUT       → Watchdog kick
- *   GPIO21  OUT       → Payload rail enable
- *   GPIO22  OUT       → Camera TRIGGER
- *   GPIO23  (internal Pico 2W)
- *   GPIO24  (internal Pico 2W)
+ *   GPIO4   I2C0 SDA  ← MPU-6050 SDA / QMC5883L SDA (shared bus)
+ *   GPIO5   I2C0 SCL  ← MPU-6050 SCL / QMC5883L SCL (shared bus)
+ *   GPIO6   SPI0 CS   → RM3100 (magnetometer SPI)
+ *   GPIO7   SPI0 CS   → W25Q64 Flash (pending connection)
+ *   GPIO8   UART1 TX  → HC-12 RX
+ *   GPIO9   UART1 RX  ← HC-12 TX
+ *   GPIO12  GPS PPS   ← GPS 1PPS (optional)
+ *   GPIO14  SPI0 CS   → OV2640 Camera (pending connection)
+ *   GPIO20  Watchdog kick (TPS3431)
  *   GPIO25  LED       Onboard status LED
- *   GPIO26  ADC0      Battery voltage sense
- *   GPIO27  ADC1      Board temperature
- *   GPIO28  ADC2      Radiation detector signal
  */
 
 #ifndef PICO_PINS_H
@@ -55,9 +46,19 @@
  * RP2350 I2C1: GPIO2 (SDA), GPIO3 (SCL)
  */
 #define I2C1_PORT    i2c1
-#define I2C1_SDA_PIN 2
-#define I2C1_SCL_PIN 3
-#define I2C1_SPEED_HZ 400000
+/* ======================================================================
+ * I2C Pin Definitions — MPU-6050 IMU
+ * ====================================================================== */
+
+/**
+ * I2C0 Bus for MPU-6050/6500 IMU.
+ * RP2350 I2C0: GPIO4 (SDA), GPIO5 (SCL)
+ * Note: MPU-6050 (0x68) or MPU-6500 (0x70) supported.
+ */
+#define I2C0_PORT i2c0
+#define I2C0_SDA_PIN 4
+#define I2C0_SCL_PIN 5
+#define I2C0_SPEED_HZ 400000
 
 /* ======================================================================
  * SPI Pin Definitions — Shared Payload Bus (SPI0)
@@ -76,9 +77,9 @@
 #define SPI0_BAUD_RATE_FAST 10000000  /* 10 MHz — data transfers         */
 
 /** Chip Select pins (active low, GPIO-controlled) */
-#define SPI_CS_MAG_PIN 6   /**< RM3100 Magnetometer chip select */
-#define SPI_CS_SD_PIN  7   /**< microSD chip select              */
-#define SPI_CS_CAM_PIN 14  /**< OV2640 Camera chip select        */
+#define SPI_CS_FLASH_PIN 7   /**< W25Q64 Flash chip select (replaces microSD) */
+#define SPI_CS_MAG_PIN 6     /**< RM3100 Magnetometer chip select */
+#define SPI_CS_CAM_PIN 14    /**< OV2640 Camera chip select        */
 
 /* ======================================================================
  * UART Pin Definitions
@@ -95,11 +96,12 @@
 
 /**
  * UART1 — TT&C radio (CSP / KISS framing)
+ * Note: Using GPIO8/9 to avoid conflict with I2C0 (GPIO4/5) for MPU-6050
  */
 #define UART1_PORT      uart1
-#define UART1_TX_PIN    4     /**< OBC TX → Radio RX */
-#define UART1_RX_PIN    5     /**< Radio TX → OBC RX */
-#define UART1_BAUD_RATE 115200
+#define UART1_TX_PIN    8     /**< OBC TX → Radio RX */
+#define UART1_RX_PIN    9     /**< Radio TX → OBC RX */
+#define UART1_BAUD_RATE 9600
 
 /* ======================================================================
  * Payload Interrupt & Timing Signals
@@ -123,20 +125,24 @@
  * ====================================================================== */
 
 /**
- * RP2350 PWM.  RW3 was moved to GPIO29 to free GPIO3
- * for the I2C SCL bus (ICD Phase 7, WP-7.4).
+ * RP2350/Pico 2W PWM pins.
+ * RW1-3 use GPIO10/11/12.
  */
-#define RW_MOTOR1_PIN 8   /**< PWM4A */
-#define RW_MOTOR2_PIN 9   /**< PWM4B */
-#define RW_MOTOR3_PIN 29  /**< PWM6B — moved from GPIO3 */
+#define RW_MOTOR1_PIN 10  /**< PWM5A — Reaction Wheel 1 */
+#define RW_MOTOR2_PIN 11  /**< PWM5B — Reaction Wheel 2 */
+#define RW_MOTOR3_PIN 12  /**< PWM6A — Reaction Wheel 3 */
 
 /* ======================================================================
  * Magnetorquer PWM/GPIO Outputs
  * ====================================================================== */
 
-#define MAG_X_PIN 17  /**< Magnetorquer X-axis */
-#define MAG_Y_PIN 23  /**< Magnetorquer Y-axis (GPIO23 on RP2350 is available) */
-#define MAG_Z_PIN 24  /**< Magnetorquer Z-axis (GPIO24 on RP2350 is available) */
+/**
+ * Pico 2W: GPIO0-22, GPIO26-28 only.
+ * Note: GPIO17 shares PWM slice with GPIO23, GPIO22 shares with GPIO23.
+ */
+#define MAG_X_PIN 17 /**< PWM0B — Magnetorquer X-axis */
+#define MAG_Y_PIN 21 /**< PWM2B — Magnetorquer Y-axis */
+#define MAG_Z_PIN 22 /**< PWM3A — Magnetorquer Z-axis */
 
 /* ======================================================================
  * Miscellaneous
@@ -160,5 +166,9 @@
 #define ADC_VBATT_PIN  26  /**< ADC0 — Battery voltage sense                */
 #define ADC_TEMP_PIN   27  /**< ADC1 — Board / sensor temperature monitor    */
 #define RAD_SIGNAL_PIN 28  /**< ADC2 — Radiation detector analog signal      */
+
+/* Sun Sensor pins (photodiodes for ADCS) */
+#define SUN_SENSOR_X_PIN 27  /**< ADC1 — Sun sensor X axis */
+#define SUN_SENSOR_Y_PIN 28  /**< ADC2 — Sun sensor Y axis */
 
 #endif /* PICO_PINS_H */

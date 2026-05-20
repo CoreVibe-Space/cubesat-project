@@ -1,12 +1,15 @@
 set(DRIVER_SOURCES
     imu/mpu6050.c
+    imu/imu_calib.c
     mag/hmc5883l.c
+    mag/mag_calib.c
     payload/rm3100.c
     payload/spi_payload.c
     payload/camera_driver.c
     payload/radiation_driver.c
     payload/storage_manager.c
     payload/payload_manager.c
+    payload/w25q64.c
     gps/neo7m.c
 )
 
@@ -28,12 +31,28 @@ if(PICO_BUILD)
         temperature/pico_temp.c
         uart/pico_usart.c
         payload/sd_spi.c
+        payload/telemetry_storage.c
+        env/sht31.c
+        light/bh1750.c
+        rtc/ds3231.c
+        power/ina219.c
+        sun_sensor.c
+        pico_power.c
     )
 else()
     list(APPEND DRIVER_SOURCES 
         i2c/host_i2c.c
         temperature/host_temp.c
+        payload/telemetry_storage_stub.c
+        env/sht31_stub.c
+        light/bh1750_stub.c
+        rtc/ds3231_stub.c
+        power/ina219_stub.c
     )
+    # For host tests, use stub instead of hardware-dependent sun_sensor.c
+    if(NOT PICO_BUILD)
+        list(APPEND DRIVER_SOURCES sun_sensor_stub.c)
+    endif()
 
     list(APPEND DRIVER_SOURCES host_spi_gpio_stubs.c)
     list(APPEND DRIVER_SOURCES payload/host_sd_spi_stubs.c)
@@ -67,6 +86,7 @@ if(PICO_BUILD)
     target_include_directories(drivers_lib PRIVATE
         ${PICO_SDK_PATH}/src/rp2_common/hardware_spi/include
         ${PICO_SDK_PATH}/src/rp2_common/hardware_rtc/include
+        ${PICO_SDK_PATH}/src/rp2_common/hardware_adc/include
     )
 endif()
 

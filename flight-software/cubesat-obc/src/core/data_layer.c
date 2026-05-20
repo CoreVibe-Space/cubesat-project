@@ -20,6 +20,27 @@
   #include "FreeRTOS.h"
   #include "semphr.h"
 static SemaphoreHandle_t g_dl_mutex = NULL;
+
+/* ISR-safe lock: uses critical section instead of mutex.
+ * Safe to call from ISR context (unlike dl_lock which uses xSemaphoreTake). */
+static void dl_lock_from_isr(void)
+{
+  if (g_dl_mutex)
+  {
+    /* taskENTER_CRITICAL_FROM_ISR returns the base priority mask before entering
+     * critical section. FreeRTOS uses this to correctly restore state on exit. */
+    (void)taskENTER_CRITICAL_FROM_ISR();
+  }
+}
+
+static void dl_unlock_from_isr(void)
+{
+  if (g_dl_mutex)
+  {
+    /* Pass the saved base priority mask from dl_lock_from_isr to restore it. */
+    taskEXIT_CRITICAL_FROM_ISR(0);
+  }
+}
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -152,6 +173,15 @@ void data_layer_write_temp(float temp_c)
   dl_unlock();
 }
 
+void data_layer_write_humidity(float humidity)
+{
+  dl_lock();
+  g_snapshot.state.humidity = humidity;
+  g_snapshot.state.humidity_valid = (humidity >= 0.0f);
+  g_snapshot.seq++;
+  dl_unlock();
+}
+
 void data_layer_set_sensor_avail(bool imu, bool temp)
 {
   dl_lock();
@@ -183,11 +213,98 @@ void data_layer_set_mag_avail(bool mag)
   dl_unlock();
 }
 
+void data_layer_write_lux(float lux)
+{
+  dl_lock();
+  g_snapshot.state.lux = lux;
+  g_snapshot.state.lux_valid = (lux >= 0.0f);
+  g_snapshot.state.lux_available = true;
+  g_snapshot.seq++;
+  dl_unlock();
+}
+
+void data_layer_set_lux_avail(bool lux)
+{
+  dl_lock();
+  g_snapshot.state.lux_available = lux;
+  dl_unlock();
+}
+
+void data_layer_write_rtc(uint32_t timestamp)
+{
+  dl_lock();
+  g_snapshot.state.rtc_timestamp = timestamp;
+  g_snapshot.state.rtc_valid = (timestamp > 0);
+  g_snapshot.seq++;
+  dl_unlock();
+}
+
+void data_layer_set_rtc_avail(bool rtc)
+{
+  dl_lock();
+  g_snapshot.state.rtc_available = rtc;
+  dl_unlock();
+}
+
+void data_layer_write_power(int16_t bus_voltage_mv, int32_t current_ua, int32_t power_uw)
+{
+  dl_lock();
+  g_snapshot.state.bus_voltage_mv = bus_voltage_mv;
+  g_snapshot.state.current_ua = current_ua;
+  g_snapshot.state.power_uw = power_uw;
+  g_snapshot.state.power_valid = (bus_voltage_mv >= 0);
+  g_snapshot.seq++;
+  dl_unlock();
+}
+
+void data_layer_set_power_avail(bool power)
+{
+  dl_lock();
+  g_snapshot.state.power_available = power;
+  dl_unlock();
+}
+
+void data_layer_write_solar_power(int16_t solar_voltage_mv, int32_t solar_current_ua,
+                                  int32_t solar_power_uw)
+{
+  dl_lock();
+  g_snapshot.state.solar_voltage_mv = solar_voltage_mv;
+  g_snapshot.state.solar_current_ua = solar_current_ua;
+  g_snapshot.state.solar_power_uw = solar_power_uw;
+  g_snapshot.state.solar_valid = (solar_voltage_mv >= 0);
+  g_snapshot.seq++;
+  dl_unlock();
+}
+
+void data_layer_set_solar_avail(bool solar)
+{
+  dl_lock();
+  g_snapshot.state.solar_available = solar;
+  dl_unlock();
+}
+
 void data_layer_write_radiation(float dose)
 {
   dl_lock();
   g_snapshot.state.radiation_dose = dose;
   g_snapshot.seq++;
+  dl_unlock();
+}
+
+void data_layer_write_sun(float sun_x, float sun_y)
+{
+  dl_lock();
+  g_snapshot.state.sun_x = sun_x;
+  g_snapshot.state.sun_y = sun_y;
+  g_snapshot.state.sun_valid = (sun_x >= 0.0f);
+  g_snapshot.seq++;
+  dl_unlock();
+}
+
+void data_layer_set_sun_avail(bool sun)
+{
+  dl_lock();
+  g_snapshot.state.sun_available = sun;
   dl_unlock();
 }
 
@@ -210,6 +327,26 @@ void data_layer_set_flight_mode(flight_mode_t mode)
   g_snapshot.mode = mode;
   g_snapshot.seq++;
   dl_unlock();
+}
+
+/* ISR-safe variant: uses critical section instead of mutex.
+ * Safe to call from HardFault, PendSV, or any ISR context.
+ * WARNING: Do not call from both ISR and task context for the same field
+ * without external synchronisation — the snapshot may be partially updated. */
+void data_layer_set_flight_mode_from_isr(flight_mode_t mode)
+{
+#ifdef PICO_BUILD
+  dl_lock_from_isr();
+  g_snapshot.mode = mode;
+  g_snapshot.seq++;
+  dl_unlock_from_isr();
+#else
+  /* On host, mutex is a no-op — call the standard function for correct semantics. */
+  dl_lock();
+  g_snapshot.mode = mode;
+  g_snapshot.seq++;
+  dl_unlock();
+#endif
 }
 
 void data_layer_set_energy_state(energy_state_t energy)

@@ -13,16 +13,9 @@ if(LIBSOCKETCAN_FOUND)
   endif()
 endif()
 
-# On POSIX hosts we build the normal linux drivers.  macOS uses a
-# separate stub implementation provided by the top-level project, so we
-# don't add linux sources when building on Darwin.
-if(CSP_POSIX AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  if(NOT CSP_DISABLE_USART)
-    target_sources(csp PRIVATE usart/usart_linux.c)
-  endif()
-  if(NOT CSP_DISABLE_ETHERNET)
-    target_sources(csp PRIVATE eth/eth_linux.c)
-  endif()
+if(CSP_POSIX)
+  target_sources(csp PRIVATE usart/usart_linux.c)
+  target_sources(csp PRIVATE eth/eth_linux.c)
 elseif(CSP_ZEPHYR)
   target_sources(csp PRIVATE usart/usart_zephyr.c)
 endif()

@@ -5,6 +5,286 @@ All notable changes to the CubeSat OBC project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] — 2026-05-19 — Real Battery ADC Telemetry
+
+### Fixed
+- **Battery voltage always showed 7600mV**: Three root causes fixed:
+  - Weak symbol (`__attribute__((weak))`) in `eps_monitor.c` prevented the GNU linker
+    from pulling in the strong Pico HAL from `eps_hal.c` (static library limitation).
+    Fix: moved `eps_hal.c` into `eps_lib` (same library as `eps_monitor.c`) and
+    removed the weak attribute entirely — the linker now MUST resolve the symbol
+    from the strong definition.
+  - `eps_monitor_init()` called `eps_hal_read()` which initialises the ADC hardware
+    (`adc_init` / `adc_gpio_init`) too early in the RP2350 boot sequence, before
+    the ADC clock is stable — caused the firmware to hang. Fix: init no longer
+    reads the ADC; it uses a 7.6V placeholder and the first `eps_monitor_tick()`
+    (from the FreeRTOS task context) reads the real value.
+  - `VBATT_PLAUSIBLE_MAX=4.7V` was too low — when USB is connected, the system bus
+    (which the GPIO26 voltage divider measures) sits at ~4.9-5.0V, triggering the
+    plausibility check and forcing 7600mV. Fix: raised to **6.0V** to cover the
+    USB-charged bus while still detecting floating-ADC garbage (>6.0V).
+
+### Changed
+- **`src/services/eps/CMakeLists.txt`**: Added `../../drivers/eps_hal.c` to `eps_lib`
+  sources so both the declaration and the strong definition live in the same library,
+  eliminating the cross-library weak-symbol problem.
+- **`src/drivers/CMakeLists.txt`**: Removed `eps_hal.c` from `drivers_lib` (now in `eps_lib`).
+
+### Documentation
+- All changes documented in Engram for cross-session recovery.
+
+### Hardware Verified
+- Battery-only: `Bat=3489mV` (3.49V) — real ADC reading via GPIO26 voltage divider
+- USB charging active: `Bat=3871mV` (3.87V) — TP4056 charging, state correctly
+  transitions from LOW→NOMINAL via Schmidt trigger
+- Energy state transitions verified: LOW→NOMINAL at hysteresis threshold
+
+---
+
+## [0.29.0] — 2026-05-15 — Solar Monitor + Hardware Documentation Alignment
+
+### Added
+- **Second INA219 Solar Panel Monitor**: Dual-instance INA219 power monitoring
+  - New device-level API: `ina219_init_device()`, `ina219_device_read_power()` with backward-compatible singleton wrappers
+  - Solar INA219 at address 0x41 (A0=GND, A1=VS) with dedicated safety thresholds
+  - Data layer: `solar_voltage_mv`, `solar_current_ua`, `solar_power_uw`, `solar_valid`, `solar_available`
+  - Both INA219s read at 1 Hz in `sensor_read_task`
+  - New `SOLAR_TEST` UART command for solar diagnostics
+  - Tests: 20/20 pass (T-INA-01..20) covering device API, solar init/read, and DLA integration
+
+- **Solar Telemetry in Ground Station**: Arduino ground station parses solar fields in both TEXT and JSON formats
+  - JSON: `sp:{V,I,P}` fields in telemetry packet
+  - TEXT: `sp=V,I,P` appended to existing telemetry line
+  - New `SOLAR_TEST` command on ground station menu
+
+- **HexSat-100 V2 Parametric OpenSCAD Model**: Full 3D mechanical design
+  - Hexagonal structure (100 mm flat-to-flat, 120 mm height)
+  - Stacked PCB layout with M2.5 standoffs, magnetorquer cores, solar panel cutouts
+
+- **Magnetometer Calibration Driver**: In-flight calibration for magnetometer
+  - New calibration driver with Pico power detection support
+  - Safety check integration in health monitor task
+  - Host-testable with stub support
+
+### Fixed
+- **INA219 Current/Power Formula Corrections** (`ina219.c`):
+  - Current: Fixed formula — `I = V_shunt / R` with 0.1 Ω shunt (was using incorrect calculation)
+  - Power: Added missing `/1000` for mV·µA → µW conversion
+  - Solar telemetry: Added `sp=` fields to both TEXT and JSON formats
+
+- **Pico 2W Physical Pin Mapping Corrections**:
+  - ADC pins: GPIO26→31, GPIO27→32, GPIO28→34 (not 36/37/38)
+  - Watchdog: GPIO20→26 (not 27)
+  - I2C address: MPU-6050 correctly 0x68 (was incorrectly 0x70)
+  - PWM slice mapping verified for RP2350: RW GPIO10=PWM5A, GPIO11=PWM5B, GPIO12=PWM6A; MTQ GPIO17=PWM0B, GPIO21=PWM2B, GPIO22=PWM3A
+
+- **IMU_CALIB_SIZE Buffer Overflow**: Increased buffer size to prevent out-of-bounds access (Coverity finding)
+
+- **Host-Test Linker Errors**: Resolved EKF and IMU calibration linker errors; added weak attribute to external EKF symbols
+
+- **GPS RTC Sync**: Migrated from internal RP2040 RTC to external DS3231 driver
+
+- **Coverity CI**: Removed unsupported `analyze-options` input from Coverity Scan action
+
+### Changed
+- **I2C Address Alignment**: Updated documentation to match hardware scan (7 devices)
+  - QMC5883L: 0x0D → 0x2C
+  - IMU MPU-6050: 0x68 → 0x69
+  - INA219 Solar: added at 0x41
+  - ICD-OBC-001, BOM-OBC-001, RTM-OBC-001 all updated
+
+- **BOM v1.1**: Updated with all sensors verified on hardware (GPS operational with patch antenna confirmed receiving signals)
+
+### Documentation
+- **ICD-OBC-001**: Updated §9.1/9.2 PWM tables with correct RP2350 channels, §11 added Sun Sensor Interface
+- **BOM-OBC-001**: Updated §11 pin table with corrected physical pins, §5 added INA219 Solar entry
+- **RTM-OBC-001**: Updated HW-02, HW-03 addresses; added HW-11b INA219 Solar
+- **Agent Skills**: Added frontend-design, seo, and accessibility skills with license metadata
+
+### Hardware Verified
+- Second INA219 (solar): ✅ OK at 0x41, measures solar panel independently
+- All 7 I2C devices: IMU (0x69), QMC5883L (0x2C), SHT31 (0x44), BH1750 (0x23), DS3231 (0x68), INA219 Bus (0x40), INA219 Solar (0x41)
+- GPS: ✅ Patch antenna working, satellite fixes acquired
+- Flatsat: Solar and bus power telemetry flowing correctly
+
+---
+
+## [0.28.0] — 2026-04-25 — Sun Sensor Telemetry + Ground Station
+
+### Added
+- **Dual-Axis Photodiode Sun Sensor Driver**: New hardware driver for ADCS sun sensing
+  - New files: `include/sun_sensor.h`, `src/drivers/sun_sensor.c`, `src/drivers/sun_sensor_stub.c`
+  - Hardware: Photodiodes (e.g., BPW21) connected to ADC1 (GPIO27) and ADC2 (GPIO28)
+  - Pull-down: 10 kΩ resistors required for voltage divider circuit
+  - API: `sun_sensor_init()`, `sun_sensor_read()`, `sun_sensor_is_sun_visible()`
+  - Output: Raw ADC values (0-4095) + normalized intensity (0.0-1.0)
+  - Integration: `sensor_read_task.c` reads sun sensor data at 100 Hz
+  - Testing: Stub for host-tests, all unit tests pass
+  - ICD documentation: Updated ICD-OBC-001 (§11 Sun Sensor Interface)
+
+- **Telemetry Format Switching**: Toggle between JSON and TEXT formats via ground station
+  - Command: `TLMFMT=JSON` or `TLMFMT=TEXT`
+  - JSON format: `[JSON] {ts:1777141445,m:2,a:0.0,-0.1,2.3,t:22.9,h:59.3,l:25.8,...}`
+  - TEXT format: `[TLM] m=2 a=0.0,-0.1,2.3 t=22.9 h=59.3 l=25.8 ...`
+  - API: `telemetry_set_format()`, `telemetry_get_format()` in `telemetry_task.h`
+
+- **CRC8 Telemetry Checksum**: End-to-end integrity verification
+  - Polynomial: 0x07 (CASPAC standard)
+  - Appending: `c:XX` hex in JSON format
+  - Unit tests: `test_crc8.c` validates all polynomial cases
+
+- **SHT31 Periodic Mode**: Non-blocking 10Hz sensor reads
+  - New API: `sht31_start_periodic(rate_hz)`, `sht31_fetch()`
+  - Replaces blocking single-shot mode that caused corrupted FF FF FF humidity data
+  - Retry logic with cached value fallback for transient failures
+
+### Fixed
+- **Ground Station JSON Parser** (`examples/arduino_ground_station/`): Robust key-based parser
+  - Fixed parsing of compact JSON telemetry (key-value format without nesting)
+  - All fields parsed: timestamp, mode, attitude, temperature, humidity, GPS, power, sun sensor
+  - Removed debug prints for clean serial output
+
+- **MODE Command Error Handling** (`command_task.c`): Show actual transition result
+  - Before: Always returned `[CMD] MODE=X OK` even when transition was denied
+  - After: Returns `[CMD] MODE=X OK`, `NOT ALLOWED`, or `BLOCKED BY FAULT`
+  - Flight mode transitions now correctly reflected in telemetry
+
+### Verified
+- Flatsat test: Sun sensor reads ~3700-3800 ADC (0.91 intensity) in direct light
+- Flatsat test: Sun sensor reads ~1700-2100 ADC (0.43-0.53 intensity) with ambient light
+- Flatsat test: Sun sensor reads ~10-50 ADC (<0.01 intensity) when covered/dark
+- Ground station: MODE=1 (SAFE), MODE=2 (DETUMBLE), MODE=3 (NOMINAL after DETUMBLE) all working
+- Telemetry: Sun=[0.38,0.38] values reflecting actual sun sensor readings
+
+---
+
+## [0.27.1] — 2026-04-16 — Coverity Bug Fixes
+
+### Fixed
+- **Coverity Scan Bug Fixes (CDR-SAF-05)**: Fixed 2 critical bugs identified by Coverity static analysis
+  - `event_logger.c` (CID 1654913): Out-of-bounds write in `log_event()` — added bounds check before array write to prevent buffer overflow when ring is full
+  - `command_task.c` (CID 1654935/1654921): Buffer overflow in `CMD_TELEMETRY_DUMP` — `telemetry_dump_response_t` (76 bytes) exceeds `payload[32]`; fixed by using `packet->data` directly (256 bytes via `CSP_BUFFER_SIZE`)
+  - Remaining 50 defects: 23 third-party (libcsp/fatfs), 18 test false positives (Ceedling), 2 edge cases, 7 pending classification
+
+## [0.27.0] — 2026-04-16 — Safety Analysis Extensions
+
+### Added
+- **Fault Injection Test Suite (CDR-SAF-04 / OI-SW-5)**: Comprehensive fault injection for all 25 fault IDs
+  - New test: `tests/unit/test_fault_injection.c` (T-FI-01..08, 306 checks)
+  - T-FI-01: All 25 fault IDs injectable, trackable, clearable across 10 subsystems
+  - T-FI-02: WARNING faults auto-clear after WARN_AUTO_CLEAR_TICKS
+  - T-FI-03: ERROR faults persist indefinitely (only explicit clear removes)
+  - T-FI-04: CRITICAL faults trigger FM_SAFE from all 5 flight modes (FM_BOOT/SAFE/NOMINAL/DETUMBLE/DIAGNOSTIC)
+  - T-FI-05: Level precedence (NONE < WARNING < ERROR < CRITICAL)
+  - T-FI-06: Cross-subsystem multi-fault matrix — 10 simultaneous faults
+  - T-FI-07: Count increment per fault ID; clear() keeps slot, re-report bumps count
+  - T-FI-08: Unknown fault IDs accepted for reporting; get_event=false for unmapped
+  - Host-testable: all faults injectable via software (no hardware required)
+  - Test suite: 49/49 tests passing
+  - RTM: CDR-SAF-04 marked ✅ Implemented; FMEA: OI-SW-5 marked ✅ Implemented
+
+- **StartupTask ALIVE Loop Evaluation (CDR-SAF-06 / CDR-SW-05)**: Evaluation of necessity and safety impact
+  - New document: `docs/ecss/safety/startup_alive_loop_eval.md` (STA-OBC-001 v1.0)
+  - Finding: ALIVE loop is NOT safety-critical — FDIR handled by HealthMonitor,
+    watchdog fed by HealthMonitor, stack overflow detected via separate
+    scratch-register mechanism in main()
+  - Recommendation: Retain ALIVE loop — provides diagnostic HWM + heap telemetry
+    at negligible cost (~8 KB RAM, ~0.1% CPU at 5 s period); avoids SMP
+    vTaskDelete() uncertainty; alternative HWM-in-HealthMonitor documented
+  - RTM: CDR-SAF-06 marked ✅ Evaluated
+
+- **Priority Inheritance Analysis (CDR-SAF-02 / OI-SW-3)**: FreeRTOS mutex priority inheritance documentation
+  - New document: `docs/ecss/safety/priority_inheritance.md` (PI-OBC-001 v1.0)
+  - Covers: priority inversion problem, inheritance mechanism, mutex inventory
+    (`g_dl_mutex`, `driver_instance.lock`, `g_gps_mutex`), task priority map,
+    potential issues, runtime verification via `uxTaskPriorityGet()`, compliance table
+  - RTM: CDR-SAF-02 marked ✅ Implemented; FMEA: OI-SW-3 marked ✅ Implemented
+
+- **Coverity Scan CI Integration (CDR-SAF-05 / OI-SW-4)**: Deep static analysis in CI pipeline
+  - New script: `scripts/coverity_scan.sh` — local Coverity scan (configure → cov-build → cov-analyze → cov-format-errors)
+  - Added stage `5b coverity` to `scripts/pico_ci.sh` (soft-fail if tool not installed)
+  - GitHub Actions: `coverity-scan` job using `vapier/coverity-scan-action@v1` on main/dev push (skips PRs)
+  - Requires secrets: `COVERITY_SCAN_EMAIL` + `COVERITY_SCAN_TOKEN` (from scan.coverity.com project settings)
+  - FMEA: OI-SW-4 marked ✅ Implemented
+  - RTM: Added "CDR Safety & Analysis Requirements" section with CDR-SAF-01..06
+
+- **WCET Profiler (CDR-HW-06 / OI-3)**: DWT cycle counter instrumentation for all FreeRTOS tasks
+  - New module: `include/wcet_profiler.h`, `src/services/wcet/wcet_profiler_pico.c` (RP2350 DWT), `src/services/wcet/wcet_profiler_host.c` (no-op stub)
+  - `wcet_profiler_init()` enables DWT->CYCCNT (133 MHz on RP2350) via ARM Cortex-M33 DWT unit; `DWT->LAR` unlock sequence for ARMv8-M security
+  - `wcet_task_begin/end(task_id)` wrap each task's work section; ISR-safe (single LDR)
+  - `wcet_profiler_print_report()` outputs WCET(cycles), WCET(μs), Avg(μs), Samples, CPU Load(‰) table
+  - Instrumented: SensorRead, AttitudeCtrl, Telemetry, HealthMon, Command, GPS, Payload
+  - Integrated into: `sensor_read_task.c`, `attitude_control_task.c`, `telemetry_task.c`, `health_monitor_task.c`, `gps_task.c`, `payload_task.c`, `command_task.c`, `obc_main.c`
+  - On host builds: all functions are no-ops (prints "WCET profiling disabled")
+
+## [0.26.0] — 2026-04-16 — Multi-Sensor Integration
+
+### Added
+- **Unit Tests**: Added `test_ds3231.c` (T-DS3231-01..09: init, is_present, read_time, set_time, epoch conversion, data layer) and `test_sht31.c` (T-SHT31-01..11: init, is_present, constants, heater, data layer integration, range validation). All 48 tests passing (was 46).
+  - Added FR-13..FR-17 (payload: camera, mag, radiation, power rail, HK telemetry)
+  - Added FR-18 (GPS NMEA parsing), FR-19 (GPS UTC synchronisation)
+  - Added OR-1..OR-4 (operational monitoring: INA219, DS3231, BH1750, SHT31)
+  - Added HW-11..HW-14 (new hardware entries for monitoring components)
+  - Updated HW-04 to reflect GPS partial implementation
+  - Added traceability gaps for missing tests and SRS integration
+- **INA219 Power Monitor**: High-side current/power sensor (I2C 0x40, 0.1 ohm shunt)
+  - Driver: `include/ina219.h`, `src/drivers/power/ina219.c`, `src/drivers/power/ina219_stub.c`
+  - Integration: Data layer with `bus_voltage_mv`, `current_ua`, `power_uw`, `power_valid`, `power_available`
+  - Telemetry: Added `bus_voltage_mv`, `current_ma`, `power_mw` fields to CSP packet, updated flags (bit 6 = power_valid)
+  - Debug: Added `POWER_TEST` command to read and display power data
+  - Sampling: 1 Hz (every 10 cycles at 10 Hz task rate)
+  - Safety: Threshold checks with fault reporting (V<3V critical, V>5.5V warning, I>500mA error, P>2W warning)
+  - Hardware verified: V=5724mV, I=5mA, P=28mW
+- **DS3231 RTC**: Real-time clock with battery backup (I2C 0x68, ±2 ppm accuracy)
+  - Driver: `include/ds3231.h`, `src/drivers/rtc/ds3231.c`, `src/drivers/rtc/ds3231_stub.c`
+  - Integration: Data layer, system state with `rtc_timestamp` (Unix epoch), `rtc_valid`, `rtc_available`
+  - Telemetry: Added `rtc_timestamp` field to CSP packet, updated flags (bit 4 = rtc_valid)
+  - Debug: Added `RTC_TEST` command to read and display RTC time
+- **BH1750 Light Sensor**: Digital illuminance sensor driver (I2C 0x23, 0.5 lux resolution, 16ms measurement)
+  - Driver: `include/bh1750.h`, `src/drivers/light/bh1750.c`, `src/drivers/light/bh1750_stub.c`
+  - Integration: Data layer, system state, telemetry packet with `lux` field
+  - Commands: `I2CSCAN` (scan I2C bus), `BH1750_TEST` (test BH1750 at address)
+  - Ground station: Arduino now parses and displays `lux` value
+- **GPS Driver Enhancements**: Status reporting and telemetry statistics integration in `gps_driver.h` and `neo7m.c`
+- **Ground Station Communication**: Enhanced telemetry and GPS status reporting capabilities
+- **Command Task Updates**: Extended command parsing for GPS-related operations
+
+### Changed
+- **GPS Stub and Tests**: Updated mocks and unit tests for enhanced GPS functionality
+
+---
+
+## [0.25.0] — 2026-03-30 — Hardware Validation Complete
+
+### Added
+- **Ground Station Arduino Code**: `examples/arduino_ground_station/ground_station.ino` - 
+  Complete ground station implementation using Arduino Nano as HC-12 bridge with telemetry
+  parsing and command sending.
+- **Text Command Parser**: Implemented in `command_task.c` - Pico now accepts text commands
+  via HC-12 radio: REBOOT, STATUS, ECHO, CAPTURE, MODE=1/2/3, HELP.
+- **Text Telemetry**: Added plain text telemetry output via UART1 (HC-12) for easy debugging:
+  `[TLM] mode=X att=R,P,Y flags=0xXX gps_lat=X gps_lon=X gps_alt=X gps_valid=X`
+
+### Changed
+- **UART1 pins**: Moved from GPIO4/5 to GPIO8/9 to avoid conflict with I2C0 (MPU-6050).
+- **I2C pins**: Changed from I2C1 to I2C0 for MPU-6050 (GPIO4/5).
+- **Baud rates**: HC-12 now operates at 9600 baud (was 115200).
+
+### Hardware Verified
+| Component | Status | Notes |
+|-----------|--------|-------|
+| MPU-6050/6500 IMU | ✅ OK | Detected ID 0x70 (MPU-6500) |
+| Temperature | ✅ OK | Integrated in MPU-6050 |
+| GPS NEO-6M/7M | ✅ OK | 9600 baud, fix obtained |
+| HC-12 Radio | ✅ OK | 9600 baud, bidirectional |
+| Telemetry (RF) | ✅ OK | Text format working |
+| Commands (RF) | ✅ OK | REBOOT, MODE, ECHO, CAPTURE |
+| Magnetometer | ❌ Not connected | HMC5883L pending |
+| Camera | ❌ Not connected | OV2640 pending |
+
+### Testing
+- CI pipeline: **6/6 stages passing** (host-test, pico-build, static analysis, coverage)
+- All commands tested and working via HC-12 radio link
 
 ---
 

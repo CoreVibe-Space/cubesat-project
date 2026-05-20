@@ -133,6 +133,15 @@ extern "C"
   void data_layer_write_temp(float temp_c);
 
   /**
+   * @brief Update humidity reading.
+   *
+   * @param humidity  Relative humidity in percent, or -1 if not available.
+   *
+   * Sets @c humidity_valid = true if humidity >= 0.
+   */
+  void data_layer_write_humidity(float humidity);
+
+  /**
    * @brief Set sensor hardware availability flags.
    *
    * Called once during boot after sensor detection.
@@ -161,11 +170,107 @@ extern "C"
   void data_layer_set_mag_avail(bool mag);
 
   /**
+   * @brief Update illuminance reading.
+   *
+   * @param lux Illuminance in Lux, or -1 if not available.
+   *
+   * Sets @c lux_valid = true if lux >= 0.
+   */
+  void data_layer_write_lux(float lux);
+
+  /**
+   * @brief Set light sensor hardware availability flag.
+   *
+   * Called once during boot after BH1750 detection.
+   *
+   * @param lux true if the BH1750 was detected on the I2C bus.
+   */
+  void data_layer_set_lux_avail(bool lux);
+
+  /**
+   * @brief Update RTC timestamp in the shared snapshot.
+   *
+   * @param timestamp Unix epoch seconds, or 0 if not available.
+   *
+   * Sets @c rtc_valid = true if timestamp > 0.
+   */
+  void data_layer_write_rtc(uint32_t timestamp);
+
+  /**
+   * @brief Set RTC hardware availability flag.
+   *
+   * Called once during boot after DS3231 detection.
+   *
+   * @param rtc true if the DS3231 was detected on the I2C bus.
+   */
+  void data_layer_set_rtc_avail(bool rtc);
+
+  /**
+   * @brief Update power monitoring data in the shared snapshot.
+   *
+   * @param bus_voltage_mv Bus voltage in millivolts, or -1 if N/A.
+   * @param current_ua Current in microamps, or 0 if N/A.
+   * @param power_uw Power in microwatts, or 0 if N/A.
+   *
+   * Sets @c power_valid = true if bus_voltage_mv >= 0.
+   */
+  void data_layer_write_power(int16_t bus_voltage_mv, int32_t current_ua, int32_t power_uw);
+
+  /**
+   * @brief Set power monitor hardware availability flag.
+   *
+   * Called once during boot after INA219 detection.
+   *
+   * @param power true if the INA219 was detected on the I2C bus.
+   */
+  void data_layer_set_power_avail(bool power);
+
+  /**
+   * @brief Update solar panel power generation data.
+   *
+   * @param solar_voltage_mv Solar panel voltage in millivolts, or -1 if N/A.
+   * @param solar_current_ua Solar panel current in microamps, or 0 if N/A.
+   * @param solar_power_uw   Solar panel power in microwatts, or 0 if N/A.
+   *
+   * Sets @c solar_valid = true if solar_voltage_mv >= 0.
+   */
+  void data_layer_write_solar_power(int16_t solar_voltage_mv, int32_t solar_current_ua,
+                                    int32_t solar_power_uw);
+
+  /**
+   * @brief Set solar panel INA219 hardware availability flag.
+   *
+   * Called once during boot after solar INA219 detection.
+   *
+   * @param solar true if the solar INA219 was detected on the I2C bus.
+   */
+  void data_layer_set_solar_avail(bool solar);
+
+  /**
    * @brief Update radiation dose in the shared snapshot.
    *
    * @param dose  Radiation dose (placeholder units).
    */
   void data_layer_write_radiation(float dose);
+
+  /**
+   * @brief Update sun sensor readings.
+   *
+   * @param sun_x  Sun intensity X (0.0-1.0), or -1 if N/A.
+   * @param sun_y  Sun intensity Y (0.0-1.0), or -1 if N/A.
+   *
+   * Sets @c sun_valid = true if sun_x >= 0.
+   */
+  void data_layer_write_sun(float sun_x, float sun_y);
+
+  /**
+   * @brief Set sun sensor hardware availability flag.
+   *
+   * Called once during boot after sun sensor detection.
+   *
+   * @param sun  true if sun sensor was detected.
+   */
+  void data_layer_set_sun_avail(bool sun);
 
   /**
    * @brief Update payload status in the shared snapshot.
@@ -188,6 +293,16 @@ extern "C"
    * @param mode  New @ref flight_mode_t value.
    */
   void data_layer_set_flight_mode(flight_mode_t mode);
+
+  /**
+   * @brief Update the current flight mode from ISR context.
+   *
+   * ISR-safe variant using critical section instead of mutex.
+   * Safe to call from HardFault, PendSV, SysTick, or any hardware ISR.
+   *
+   * @param mode  New @ref flight_mode_t value.
+   */
+  void data_layer_set_flight_mode_from_isr(flight_mode_t mode);
 
   /**
    * @brief Update the current energy state in the shared snapshot.

@@ -36,17 +36,11 @@ static inline int get_deadline(struct timespec * ts, uint32_t timeout_ms) {
 
 static inline int init_cond_clock_monotonic(pthread_cond_t * cond) {
 
-	int ret = 0;
+	int ret;
 	pthread_condattr_t attr;
 
 	pthread_condattr_init(&attr);
-#ifndef __APPLE__
 	ret = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-	if (ret != 0) {
-		pthread_condattr_destroy(&attr);
-		return CSP_ERR_INVAL;
-	}
-#endif
 
 	if (ret == 0) {
 		ret = pthread_cond_init(cond, &attr);
@@ -206,7 +200,7 @@ int pthread_queue_dequeue(pthread_queue_t * queue, void * buf, uint32_t timeout)
 	struct timespec ts;
 	struct timespec * pts;
 
-	if (!queue) {
+	if(!queue){
 		csp_print("csp not initialized\n");
 		return PTHREAD_QUEUE_ERROR;
 	}

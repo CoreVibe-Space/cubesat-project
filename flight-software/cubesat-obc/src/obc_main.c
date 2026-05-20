@@ -12,6 +12,7 @@
 
 // Project headers
 #include "attitude_control_task.h"
+#include "bh1750.h"
 #include "comm_init.h"
 #include "command_task.h"
 #include "config.h"
@@ -20,14 +21,20 @@
 #include "drivers/imu/mpu6050.h"
 #include "drivers/mag/hmc5883l.h"
 #include "drivers/temperature.h"
+#include "ds3231.h"
 #include "eps.h"
 #include "fault_manager.h"
 #include "gps_driver.h"
 #include "health_monitor_task.h"
+#include "ina219.h"
 #include "payload_task.h"
 #include "sensor_read_task.h"
+#include "sht31.h"
+#include "sun_sensor.h"
 #include "system_state.h"
 #include "telemetry_task.h"
+#include "w25q64.h"
+#include "wcet_profiler.h"
 
 #ifdef PICO_BUILD
   #include "hardware/watchdog.h"
@@ -63,6 +70,10 @@ static void vHeartbeatTask(void *pvParameters)
            (unsigned long)xTaskGetTickCount());
     printf("  HWM Heartbeat=%lu (used=%lu)\r\n", (unsigned long)uxTaskGetStackHighWaterMark(NULL),
            (unsigned long)(2048u - uxTaskGetStackHighWaterMark(NULL)));
+
+    /* Debug: send periodic message to HC-12 to verify TX is working */
+    // uart_puts(uart1, "[CMD] PING OK\r\n");  // REMOVED: was blocking command reception
+
     fflush(stdout); /* guarantee output even if pico short-circuit misbehaves */
     tick++;
     vTaskDelay(pdMS_TO_TICKS(2000));
@@ -124,10 +135,54 @@ static void vStartupTask(void *pvParameters)
   int imu_res = mpu6050_init();
   int temp_res = temperature_init();
   int mag_res = hmc5883l_init();
+  bool sht31_res = sht31_init(SHT31_ADDR_DEFAULT);
+
+  /* Start SHT31 in periodic mode (non-blocking reads) */
+  if (sht31_res)
+  {
+    sht31_res = sht31_start_periodic(10);  // 10 Hz for continuous monitoring
+    if (sht31_res)
+    {
+      printf("sht31: Periodic mode started at 10Hz\r\n");
+    }
+  }
+  bool bh1750_res = bh1750_init(BH1750_ADDR_DEFAULT);
+  bool ds3231_res = ds3231_init();
+  bool ina219_res = ina219_init();
+  bool ina219_solar_res = ina219_solar_init();
+  bool sun_sensor_res = sun_sensor_init();
+
+  /* DEBUG: Print battery voltage after init */
+  ina219_data_t pwr_data = {0};
+  if (ina219_res && ina219_read_power(&pwr_data))
+  {
+    printf("  Battery: %d mV (I=%d mA)\r\n", pwr_data.bus_voltage_mv,
+           (int)(pwr_data.current_ua / 1000));
+  }
+
+  /* DEBUG: Print solar panel voltage after init */
+  ina219_data_t solar_data = {0};
+  if (ina219_solar_res && ina219_solar_read_power(&solar_data))
+  {
+    printf("  Solar panel: %d mV (I=%d mA, P=%d mW)\r\n", solar_data.bus_voltage_mv,
+           (int)(solar_data.current_ua / 1000), (int)(solar_data.power_uw / 1000));
+  }
+  fflush(stdout);
+
   system_state_set_available(imu_res == 0, temp_res == 0);
   data_layer_set_mag_avail(mag_res == 0);
-  printf("  IMU: %s  Temp: %s  Mag: %s\r\n", imu_res == 0 ? "OK" : "not found",
-         temp_res == 0 ? "OK" : "not found", mag_res == 0 ? "OK" : "not found");
+  data_layer_set_lux_avail(bh1750_res);
+  data_layer_set_rtc_avail(ds3231_res);
+  data_layer_set_power_avail(ina219_res);
+  data_layer_set_solar_avail(ina219_solar_res);
+  data_layer_set_sun_avail(sun_sensor_res);
+  printf("  IMU: %s  Temp: %s  Mag: %s  SHT31: %s  BH1750: %s  RTC: %s  PWR: %s  SOLAR: %s  "
+         "Sun: %s\r\n",
+         imu_res == 0 ? "OK" : "not found", temp_res == 0 ? "OK" : "not found",
+         mag_res == 0 ? "OK" : "not found", sht31_res ? "OK" : "not found",
+         bh1750_res ? "OK" : "not found", ds3231_res ? "OK" : "not found",
+         ina219_res ? "OK" : "not found", ina219_solar_res ? "OK" : "not found",
+         sun_sensor_res ? "OK" : "not found");
   fflush(stdout);
 
   printf("  gps_init...\r\n");
@@ -136,8 +191,22 @@ static void vStartupTask(void *pvParameters)
   printf("  GPS: %s\r\n", gps_ok ? "OK" : "not found");
   fflush(stdout);
 
+#ifdef PICO_BUILD
+  printf("  flash_init...\r\n");
+  fflush(stdout);
+  int flash_res = w25q64_init();
+  printf("  Flash: %s\r\n", flash_res == 0 ? "OK" : "not found");
+  fflush(stdout);
+#endif
+
   printf("  creating tasks...\r\n");
   fflush(stdout);
+
+#ifdef PICO_BUILD
+  printf("  wcet_profiler_init...\r\n");
+  fflush(stdout);
+  (void)wcet_profiler_init();
+#endif
 
 #ifdef PICO_BUILD
   /* Task handles — Pico only; HWM printed in ALIVE loop. */
@@ -268,7 +337,10 @@ int main(void)
     fflush(stdout);
   }
 
+  #define BUILD_TIMESTAMP __DATE__ " " __TIME__
+
   printf("\r\n[BOOT] CubeSat OBC firmware started\r\n");
+  printf("[BOOT] Build: %s\r\n", BUILD_TIMESTAMP);
   fflush(stdout);
 #else
   printf("=== CubeSat OBC Firmware (Host Simulation) ===\n");

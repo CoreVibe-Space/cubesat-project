@@ -8,27 +8,8 @@ add_subdirectory(dynamics)
 add_subdirectory(tasks)
 add_subdirectory(services)
 
-# Main firmware executable
-if(NOT PICO_BUILD)
-    add_executable(cubesat_obc_firmware
-        obc_main.c
-    )
-
-    target_include_directories(cubesat_obc_firmware PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-
-    target_link_libraries(cubesat_obc_firmware
-        core_lib
-        drivers_lib
-        actuators_lib
-        control_lib
-        dynamics_lib
-        tasks_lib
-        fault_lib
-        eps_lib
-    )
-
-    install(TARGETS cubesat_obc_firmware DESTINATION .)
-else()
+# Main firmware executable - skip for host builds (only libs + tests)
+if(PICO_BUILD)
     # ── Pico 2W hardware firmware ────────────────────────────────────────────
     add_executable(cubesat_obc_pico
         obc_main.c
@@ -39,6 +20,7 @@ else()
         PICO_BUILD=1
         LIB_FREERTOS_KERNEL=1
         PICO_FLASH_SAFE_EXECUTE_SUPPORT_FREERTOS_SMP=1
+        PICO_INCLUDE_RTC_DATETIME=1
     )
 
     target_include_directories(cubesat_obc_pico PRIVATE
@@ -59,11 +41,14 @@ else()
         eps_lib
         adcs_lib
         watchdog_hal_lib
+        wcet_lib
         FreeRTOS-Kernel
         FreeRTOS-Kernel-Heap4
         pico_stdlib
         pico_cyw43_arch_none
         hardware_i2c
+        hardware_gpio
+        hardware_pwm
         hardware_adc
         hardware_uart
         hardware_watchdog

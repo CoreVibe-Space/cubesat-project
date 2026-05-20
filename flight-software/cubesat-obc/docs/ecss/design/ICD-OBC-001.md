@@ -47,12 +47,13 @@ Interfaces covered:
 | I2C | 2× (I2C0, I2C1) |
 | UART | 2× (UART0, UART1) |
 | PWM slices | 8 (16 channels) |
-| ADC channels | 4 (GPIO26–29) + 1 internal temp |
-| USB | USB 1.1 device (CDC) |
+| ADC channels | 3 (GPIO26–28) + 1 internal temp |
+
+> **⚠️ Pico 2W GPIO constraint**: Solo tiene GPIO0-22 y GPIO26-28 (no GPIO23-25, 29 como RP2350).
 
 ---
 
-## 3. Bus Topology
+## 3. Bus Topology (Pico 2W)
 
 ```
                     ┌──────────────────┐
@@ -111,28 +112,33 @@ Interfaces covered:
 
 > **Flight note**: For increased EMI margin and longer cable runs, the flight configuration
 > may reduce I2C0 speed to 100 kHz (`I2C0_SPEED_HZ = 100000`). All sensors (MPU-6050,
-> HMC5883L/LIS3MDL) are compatible with both 100 kHz and 400 kHz.
+> QMC5883L/SHT31/BH1750/DS3231) are compatible with both 100 kHz and 400 kHz.
 
-**Connected devices:**
+**Connected devices (I2C0 @ GPIO4/5):**
 
-| Device | I2C Address | Driver |
-|--------|------------|--------|
-| MPU-6050 IMU | `0x68` (AD0=GND) | `src/drivers/imu/mpu6050.c` |
-| HMC5883L Magnetometer | `0x1E` | `src/drivers/mag/hmc5883l.c` |
-| **RM3100 Scientific MAG** | **`0x20`** (SA0=SA1=0) | `src/drivers/payload/rm3100.c` **— Phase 7** |
+| Device | I2C Address | Driver | Status |
+|--------|-------------|--------|--------|
+| MPU-6050/6500 IMU | **`0x69`** (AD0=VCC) | `src/drivers/imu/mpu6050.c` | ✅ v0.25.0 |
+| QMC5883L Magnetometer | **`0x2C`** (AD0=VCC) | `src/drivers/mag/hmc5883l.c` | ✅ (clone detected) |
+| SHT31 (Temp/Humidity) | **`0x44`** | `src/drivers/sht31.c` | ✅ v0.28.0 |
+| BH1750 (Lux) | **`0x23`** | `src/drivers/bh1750.c` | ✅ v0.26.0 |
+| DS3231 (RTC) | **`0x68`** | `src/drivers/ds3231.c` | ✅ v0.26.0 |
+| INA219 (Power Monitor) | **`0x40`** | `src/drivers/ina219.c` | ✅ v0.28.0 |
+| INA219 (Solar Panel) | **`0x41`** (A0=GND, A1=VS) | `src/drivers/ina219.c` | ✅ v0.28.0 |
+| RM3100 Scientific MAG | **`0x20`** (SA0=SA1=0) | `src/drivers/payload/rm3100.c` | ⏳ Phase 7 |
 
 > **No pin conflict**: I2C0 uses GPIO4/5; UART1 (TT&C) uses GPIO8/9. Both buses can
 > be active simultaneously during flight operations.
 
 ---
 
-## 5. IMU Interface (MPU-6050)
+## 5. IMU Interface (MPU-6050/6500)
 
 | Parameter | Value |
 |-----------|-------|
-| Sensor | MPU-6050 |
+| Sensor | MPU-6050 or MPU-6500 |
 | Bus | I2C0 |
-| Address | `0x68` |
+| Address | **`0x69`** (AD0=VCC on MPU-6050; MPU-6500 default) |
 | GPIO | GPIO4 (SDA), GPIO5 (SCL) |
 | Driver | `src/drivers/imu/mpu6050.c` |
 | Output rate | 100 Hz (gyro + accel) |
@@ -237,10 +243,11 @@ changes to any control or estimation code.
 
 ## 7. GPS Interface (NEO-7M)
 
-> **✅ ACTIVE — Formally re-scoped into Phase 7**  
+> **✅ COMPLETED — Phase 7**  
 > AIR-OBC-001 ACT-06 resolved via **Option A** (2026-03-10).  
 > Requirements **FR-18** (NMEA parse ≥ 1 Hz), **FR-19** (UTC sync ± 500 ms), and **IR-10** (UART0 interface)  
-> added to SRS-OBC-001 v2.3. Driver `src/drivers/gps/neo7m.c` and `GpsTask` planned for Phase 7 **WP-7.10**.
+> implemented in driver `src/drivers/gps/neo7m.c` and `GpsTask`.  
+> **Hardware verified: patch antenna receiving satellite signals** (2026-05-05)
 
 | Parameter | Value |
 |-----------|-------|
@@ -250,8 +257,8 @@ changes to any control or estimation code.
 | RX pin | **GPIO1** (`UART0_RX_PIN`) |
 | Baud rate | 9600 bps (reconfigurable to 38400 via UBX `CFG-PRT`) |
 | Protocol | NMEA 0183 — `$GPGGA` (position + altitude + UTC), `$GPRMC` (position + speed + date) |
-| Driver | `src/drivers/gps/neo7m.c` — **Phase 7 (WP-7.10)** |
-| Status | **Active — Phase 7 integration (PLAN-007 WP-7.10)** |
+| Driver | `src/drivers/gps/neo7m.c` — **Phase 7 Complete** |
+| Status | **Active** |
 
 > **Future note**: Increasing to 38400 bps reduces NMEA message latency and enables
 > higher fix update rates. Requires reconfiguring the NEO-7M via UBX protocol command
@@ -261,21 +268,22 @@ changes to any control or estimation code.
 
 | NMEA sentence | Data | Consumer |
 |--------------|------|---------|
-| `$GPGGA` | Position (lat/lon/alt), fix quality, UTC | Navigation task, Telemetry |
+| `$GPGGA` | Position (lat/lon/alt), fix quality, UTC, satellites, HDOP | Navigation task, Telemetry |
 | `$GPRMC` | Position, speed, course, UTC date | Navigation task |
 
 > **Debug note**: UART0 was previously used for ASCII debug output. Debug is now
 > fully routed to **USB CDC** (`pico_enable_stdio_usb = 1` in `src/CMakeLists.txt`).
 > UART0 is exclusively reserved for GPS.
 
-**Phase 7 firmware deliverables (WP-7.10):**
-- [ ] NMEA parser driver `src/drivers/gps/neo7m.c`
-- [ ] FreeRTOS GPS task `src/tasks/gps_task.c` (1 Hz, parse + write to DLA)
-- [ ] Data Layer: `gps_fix_t` struct, `data_layer_set_gps_fix()`, `data_layer_get_gps_fix()`
-- [ ] UTC clock sync: `rtc_set_datetime()` on valid `$GPRMC` fix (within ± 500 ms)
-- [ ] Unit tests: `tests/unit/test_gps.c` (T-GPS-01..04)
-- [ ] Fault IDs: `FAULT_GPS_TIMEOUT`, `FAULT_GPS_PARSE_ERR` in `fault_ids.h`
-- [ ] Telemetry: GPS lat/lon/alt/UTC fields in HK packet
+**Implemented features:**
+- ✅ NMEA parser driver `src/drivers/gps/neo7m.c`
+- ✅ FreeRTOS GPS task `src/tasks/gps_task.c` (1 Hz, parse + write to DLA)
+- ✅ Data Layer: `GpsFix_t` struct, `data_layer_set_gps_fix()`, `data_layer_get_gps_fix()`
+- ✅ UTC clock sync: `rtc_set_datetime()` on valid `$GPRMC` fix (within ± 500 ms)
+- ✅ HDOP parsing added to GpsFix_t
+- ✅ GPS stats (GpsStats_t) with counters
+- ✅ 11 CSP commands implemented (CMD_GPS_STATUS, CMD_STATUS, CMD_FAULT_LIST, etc.)
+- ✅ UART text commands (GPS, STATUS, FAULTS, RESETGPS)
 
 ---
 
@@ -338,41 +346,33 @@ SAW filter 433 MHz (TDK B39431) ← EMI isolation
 
 ## 9. ADCS Actuator Interface
 
-### 9.1 Reaction Wheels (TB6612FNG)
+### 9.1 Reaction Wheels (TB6612FNG) — Pico 2W Compatible
 
 | Parameter | Value |
 |-----------|-------|
-| Driver IC | TB6612FNG H-bridge (lab) |
+| Driver IC | TB6612FNG H-bridge |
 | Interface | PWM + direction GPIO |
 | Driver | `src/actuators/reaction_wheel.c` |
 
-| Axis | PWM GPIO | PWM Slice/Ch | Notes |
-|------|----------|-------------|-------|
-| RW1 | **GPIO6** (`RW_MOTOR1_PIN`) | PWM3A | `AttitudeControlTask` |
-| RW2 | **GPIO7** (`RW_MOTOR2_PIN`) | PWM3B | `AttitudeControlTask` |
-| RW3 | **GPIO10** (`RW_MOTOR3_PIN`) | PWM5A | `AttitudeControlTask` |
+| Axis | PWM GPIO | PWM Slice/Ch | Pico 2W Pin | Notes |
+|------|---------|-------------|-------------|-------|
+| RW1 | GPIO10 | PWM5A | 14 | |
+| RW2 | GPIO11 | PWM5B | 15 | |
+| RW3 | GPIO12 | PWM6A | 16 | |
 
-> Direction GPIOs for TB6612 (AIN1/AIN2) to be assigned in `pico_pins.h`
-> during Phase 7 actuator HAL integration.
-
-### 9.2 Magnetorquers (DRV8833) — Phase 1 ADCS Primary Actuator
+### 9.2 Magnetorquers (DRV8833) — Pico 2W Compatible
 
 | Parameter | Value |
 |-----------|-------|
-| Driver IC | DRV8833 H-bridge (lab) |
-| Interface | Bidirectional PWM (2 pins per axis) |
+| Driver IC | DRV8833 H-bridge |
+| Interface | Bidirectional PWM |
 | Driver | `src/actuators/magnetorquer.c` |
-| Control law | B-dot detumbling (Phase 1) + B×L dump |
 
-| Axis | PWM GPIO | PWM Slice/Ch | Notes |
-|------|----------|-------------|-------|
-| MTQ X | **GPIO14** (`MAG_X_PIN`) | PWM7A | `AttitudeControlTask` |
-| MTQ Y | **GPIO15** (`MAG_Y_PIN`) | PWM7B | `AttitudeControlTask` |
-| MTQ Z | **GPIO16** (`MAG_Z_PIN`) | PWM0A | `AttitudeControlTask` |
-
-> **ADCS strategy**: Magnetorquers are the **primary Phase 1 actuator** — B-dot
-> detumbling and SAFE MODE attitude hold require no reaction wheels. Reaction
-> wheels are activated in Phase 2 for precision pointing.
+| Axis | PWM GPIO | PWM Slice/Ch | Pico 2W Pin | Notes |
+|------|---------|-------------|-------------|-------|-------|
+| MTQ X | GPIO17 | PWM0B | 22 | Slice shared with GPIO23 |
+| MTQ Y | GPIO21 | PWM2B | 27 | |
+| MTQ Z | GPIO22 | PWM3A | 29 | Slice shared with GPIO23 |
 
 ---
 
@@ -397,7 +397,73 @@ SAW filter 433 MHz (TDK B39431) ← EMI isolation
 
 ---
 
-## 11. External Watchdog Interface (TPS3431)
+## 11. Sun Sensor Interface (ADC1/ADC2)
+
+> ✅ **IMPLEMENTED — feat/sun-sensor-driver** (2026-04-24)
+
+| Parameter | Value |
+|-----------|-------|
+| Sensor | Dual-axis photodiode (BPW21 or equivalent) |
+| ADC peripheral | ADC1, ADC2 |
+| GPIO X | **GPIO27** (`SUN_SENSOR_X_PIN`) |
+| GPIO Y | **GPIO28** (`SUN_SENSOR_Y_PIN`) |
+| Pull-down | 10 kΩ to GND (required for voltage divider) |
+| Driver | `src/drivers/sun_sensor.c` |
+| Output rate | Configurable (100 Hz in current implementation) |
+
+**Electrical interface:**
+
+```
+Photodiode (reverse-biased or photovoltaic)
+     │
+     ├────> GPIO27 (ADC1) ───[10kΩ]──► GND   → Sun sensor X
+     │
+     └────> GPIO28 (ADC2) ───[10kΩ]──► GND   → Sun sensor Y
+```
+
+> **Wiring note**: The photodiode connects in series with a 10kΩ pull-down resistor
+> to form a voltage divider. The ADC reads the voltage drop across the photodiode,
+> which varies with light intensity.
+
+**Output data:**
+
+| Signal | Units | Range | Consumer |
+|--------|-------|-------|----------|
+| `adc_x` | raw | 0-4095 | `SensorReadTask` → attitude estimation |
+| `adc_y` | raw | 0-4095 | `SensorReadTask` → attitude estimation |
+| `intensity_x` | normalized | 0.0-1.0 | Telemetry |
+| `intensity_y` | normalized | 0.0-1.0 | Telemetry |
+| `sun_detected_x` | boolean | — | ADCS mode logic |
+| `sun_detected_y` | boolean | — | ADCS mode logic |
+
+**Intensity calculation:**
+```
+intensity = adc_value / 4095.0  // Normalized to 0.0-1.0
+```
+
+**Typical values:**
+
+| Condition | ADC Value | Intensity |
+|-----------|-----------|-----------|
+| Direct sun | ~3700-3800 | ~0.90-0.91 |
+| Ambient light | ~1700-2100 | ~0.43-0.53 |
+| Covered/dark | ~10-50 | ~0.00-0.01 |
+
+**API:**
+```c
+bool sun_sensor_init(void);
+bool sun_sensor_read(sun_sensor_data_t *data);
+bool sun_sensor_is_sun_visible(uint16_t threshold);
+```
+
+**Driver files:**
+- Header: `include/sun_sensor.h`
+- Implementation: `src/drivers/sun_sensor.c`
+- Stub (tests): `src/drivers/sun_sensor_stub.c`
+
+---
+
+## 12. External Watchdog Interface (TPS3431)
 
 | Parameter | Value |
 |-----------|-------|
@@ -428,7 +494,7 @@ Boot sequence → FM_BOOT → FM_SAFE
 
 ---
 
-## 12. Debug Interface (USB CDC)
+## 13. Debug Interface (USB CDC)
 
 | Parameter | Value |
 |-----------|-------|
@@ -443,28 +509,27 @@ Boot sequence → FM_BOOT → FM_SAFE
 
 ---
 
-## 13. Software Ownership Matrix
+## 14. Software Ownership Matrix — Pico 2W Compatible
 
 | Interface | GPIO | Driver file | Task owner | Status |
 |-----------|------|------------|-----------|--------|
 | I2C0 (IMU) | GPIO4/5 | `src/drivers/imu/mpu6050.c` | `SensorReadTask` | ✅ Integrated |
 | I2C0 (Mag) | GPIO4/5 | `src/drivers/mag/hmc5883l.c` | `SensorReadTask` | ✅ Integrated |
-| I2C0 (RM3100 — Ph.7) | GPIO4/5, 0x20 | `src/drivers/payload/rm3100.c` | `PayloadTask` | ⏳ Phase 7 |
-| UART0 (GPS) | GPIO0/1 | `src/drivers/gps/neo7m.c` | Navigation (planned) | 🔄 Planned |
+| I2C0 (SHT31/BH1750/DS3231/INA219) | GPIO4/5 | Various drivers | `SensorReadTask` | ✅ Integrated |
+| UART0 (GPS) | GPIO0/1 | `src/drivers/gps/neo7m.c` | Navigation | ✅ Integrated |
 | UART1 (TT&C) | GPIO8/9 | `src/drivers/uart/pico_usart.c` | `CommandTask`, `TelemetryTask` | ✅ Integrated |
-| PWM (RW) | GPIO6/7/**3** | `src/actuators/reaction_wheel.c` | `AttitudeControlTask` | 🔄 HAL pending |
-| PWM (MTQ) | GPIO14/15/16 | `src/actuators/magnetorquer.c` | `AttitudeControlTask` | 🔄 HAL pending |
+| PWM (RW 1-3) | GPIO10/11/12 | `src/actuators/reaction_wheel.c` | `AttitudeControlTask` | 🔄 HAL pending |
+| PWM (MTQ X/Y/Z) | GPIO17/21/22 | `src/actuators/magnetorquer.c` | `AttitudeControlTask` | 🔄 HAL pending |
 | ADC0 (Vbatt) | GPIO26 | `src/services/eps/eps_monitor.c` | `HealthMonitorTask` | ✅ Integrated |
-| ADC1 (RAD-001 — Ph.7) | GPIO27 | `src/drivers/payload/radiation_driver.c` | `PayloadTask` | ⏳ Phase 7 |
-| SPI1 (CAM-001 — Ph.7) | GPIO10/11/12/13 | `src/drivers/payload/camera_driver.c` | `PayloadTask` | ⏳ Phase 7 |
-| GPIO21 (PAYLOAD_EN — Ph.7) | GPIO21 | `src/services/payload/payload_manager.c` | `PayloadTask` | ⏳ Phase 7 |
-| GPIO22 (CAM_TRIGGER — Ph.7) | GPIO22 | `src/drivers/payload/camera_driver.c` | `PayloadTask` | ⏳ Phase 7 |
-| GPIO (WDI) | GPIO20 | `src/drivers/watchdog/watchdog_hal.c` | `HealthMonitorTask` | ✅ HAL integrated |
+| ADC1 (Sun Sensor X) | GPIO27 | `src/drivers/sun_sensor.c` | `SensorReadTask` | ✅ Integrated |
+| ADC2 (Sun Sensor Y) | GPIO28 | `src/drivers/sun_sensor.c` | `SensorReadTask` | ✅ Integrated |
+| SPI0 (Flash) | GPIO7/16/18/19 | TBD | `PayloadTask` | 🔄 Phase 7 |
+| GPIO20 (WDI) | GPIO20 | `src/drivers/watchdog/watchdog_hal.c` | `HealthMonitorTask` | ✅ HAL integrated |
 | USB CDC | — | stdio USB (Pico SDK) | All tasks (printf) | ✅ Integrated |
 
 ---
 
-## 14. Fault Handling
+## 15. Fault Handling
 
 Interface-level failures propagate through the FDIR chain:
 
@@ -496,7 +561,7 @@ FM_SAFE MODE (magnetorquers only, telemetry heartbeat only)
 
 ---
 
-## 15. Payload Suite Interface (PLS-001) — Phase 7
+## 16. Payload Suite Interface (PLS-001) — Phase 7
 
 Defined in PAYLOAD-SPEC-001. Summary of hardware interfaces added in Phase 7.
 
@@ -533,10 +598,13 @@ Defined in PAYLOAD-SPEC-001. Summary of hardware interfaces added in Phase 7.
 
 ### 15.3 ADC1 — Radiation Detector (RAD-001)
 
+> ⚠️ **GPIO27 shared**: ADC1 (GPIO27) is shared between RAD-001 and sun sensor.
+> Radiation driver uses GPIO2 for RAD_RESET, freeing GPIO27 for sun sensor primary use.
+
 | Parameter  | Value                                      |
 |------------|--------------------------------------------|
-| ADC channel| ADC1                                       |
-| GPIO       | **GPIO27**                                 |
+| ADC channel| ADC1 (shared with sun sensor)              |
+| GPIO       | **GPIO27** (sun sensor X)                  |
 | Input      | TIA output, 0–3.3 V                        |
 | Driver     | `src/drivers/payload/radiation_driver.c`   |
 | Rate       | 1 Hz (Phase 7)                             |
@@ -558,7 +626,7 @@ Defined in PAYLOAD-SPEC-001. Summary of hardware interfaces added in Phase 7.
 | ADC1 (RAD-001) | Known voltage reference + field test | ADC reading within ±1% of reference |
 ---
 
-## 16. Interface Verification Methods
+## 17. Interface Verification Methods
 
 | Interface | Method | Acceptance criterion |
 |-----------|--------|---------------------|
@@ -568,6 +636,7 @@ Defined in PAYLOAD-SPEC-001. Summary of hardware interfaces added in Phase 7.
 | UART1 (TT&C) | Loopback + GS round-trip | CSP packet transmitted and echoed by ground station |
 | PWM (RW/MTQ) | Oscilloscope | Correct duty cycle and frequency for commanded torque |
 | ADC0 (Vbatt) | Known voltage reference | Measured V_batt within ±2% of reference |
+| ADC1/2 (Sun Sensor) | Flatsat test with flashlight | ADC value changes with light intensity (10-50 dark, ~3700 bright) |
 | GPIO20 (watchdog) | Forced timeout test | System resets within 3 s of kick cessation |
 | USB CDC | `minicom` / `screen` | Log output received on host at correct rate |
 
@@ -575,8 +644,14 @@ Defined in PAYLOAD-SPEC-001. Summary of hardware interfaces added in Phase 7.
 
 ---
 
-## 16. Changelog
+## 18. Changelog
 
 | Version | Date | Description |
 |---------|------|-------------|
 | 1.0 | 2026-03-05 | Initial release — interfaces defined for BOM v1.0 hardware set |
+| 1.1 | 2026-04-06 | GPS Phase 1 & 2 commands implemented (11 CSP + 8 UART text), HDOP, GpsStats_t |
+| 1.3 | 2026-04-24 | Sun sensor driver added — dual-axis photodiode on GPIO27/28 (ADC1/ADC2), API in sun_sensor.h, driver sun_sensor.c |
+
+---
+
+**Document version: 1.3**

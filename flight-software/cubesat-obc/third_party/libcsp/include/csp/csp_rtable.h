@@ -73,7 +73,7 @@ int csp_rtable_load(const char * rtable);
 int csp_rtable_check(const char * rtable);
 
 #else
-static inline int csp_rtable_save(char * buffer, size_t buffer_size) {
+inline int csp_rtable_save(char * buffer, size_t buffer_size) {
    /* Avoid compiler warnings about unused parameter */
    (void)buffer;
    (void)buffer_size;
@@ -81,13 +81,13 @@ static inline int csp_rtable_save(char * buffer, size_t buffer_size) {
    return CSP_ERR_NOSYS;
 }
 
-static inline int csp_rtable_load(const char * rtable) {
+inline int csp_rtable_load(const char * rtable) {
    (void)rtable; /* Avoid compiler warnings about unused parameter */
 
    return CSP_ERR_NOSYS;
 }
 
-static inline int csp_rtable_check(const char * rtable) {
+inline int csp_rtable_check(const char * rtable) {
    (void)rtable; /* Avoid compiler warnings about unused parameter */
 
    return CSP_ERR_NOSYS;

@@ -13,10 +13,6 @@
 #include <csp/csp.h>
 #include <pthread.h>
 
-#ifdef CSP_DISABLE_USART
-#error "USART Linux driver disabled for this platform"
-#endif
-
 typedef struct {
 	csp_usart_callback_t rx_callback;
 	void * user_data;

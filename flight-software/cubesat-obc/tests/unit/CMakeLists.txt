@@ -41,6 +41,17 @@ if(NOT PICO_BUILD)
     )
     add_test(NAME storage_manager_test COMMAND test_storage_manager)
 
+    add_executable(test_w25q64
+        test_w25q64.c
+        ../../src/drivers/payload/w25q64.c
+        ../../src/drivers/payload/spi_payload.c
+    )
+    target_include_directories(test_w25q64 PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+        ${CMAKE_SOURCE_DIR}
+    )
+    add_test(NAME w25q64_test COMMAND test_w25q64)
+
     add_executable(test_payload_manager
         test_payload_manager.c
         ../../src/drivers/payload/payload_manager.c
@@ -80,14 +91,16 @@ if(NOT PICO_BUILD)
         ../../src/core/system_state.c
         ../../src/core/data_layer.c
         ../../src/control/quaternion.c
+        ../../src/drivers/payload/telemetry_storage_stub.c
     )
     target_include_directories(test_telemetry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
-    target_link_libraries(test_telemetry csp m)
+    target_link_libraries(test_telemetry wcet_lib eps_lib csp m)
     add_test(NAME telemetry_test COMMAND test_telemetry)
 
     add_executable(test_command
         test_command.c
         command_task_test.c
+        ../../src/drivers/payload/telemetry_storage_stub.c
     )
     target_include_directories(test_command PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../include
@@ -97,7 +110,7 @@ if(NOT PICO_BUILD)
     # The command test exercises vCommandTask which uses various CSP
     # socket functions.  Link the CSP library so those symbols are
     # satisfied.  Mocks are declared static so they won't collide.
-    target_link_libraries(test_command csp)
+    target_link_libraries(test_command wcet_lib csp)
     add_test(NAME command_test COMMAND test_command)
 
     add_executable(test_comm_init
@@ -117,6 +130,7 @@ if(NOT PICO_BUILD)
     target_include_directories(test_tasks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
     target_link_libraries(test_tasks
         tasks_lib
+        wcet_lib
         control_lib
         dynamics_lib
         drivers_lib
@@ -174,7 +188,21 @@ if(NOT PICO_BUILD)
     target_include_directories(test_fault_manager PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
     target_link_libraries(test_fault_manager m)
     add_test(NAME fault_manager_test COMMAND test_fault_manager)
-    
+
+    # CDR-SAF-04 / OI-SW-5: Fault injection matrix — all 25 fault IDs, all subsystems,
+    # all levels (WARNING/ERROR/CRITICAL), cross-subsystem multi-fault, level precedence.
+    add_executable(test_fault_injection
+        test_fault_injection.c
+        ../../src/services/fault/fault_manager.c
+        ../../src/services/fmm/flight_mode_manager.c
+        ../../src/core/data_layer.c
+        ../../src/core/system_state.c
+        ../../src/control/quaternion.c
+    )
+    target_include_directories(test_fault_injection PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+    target_link_libraries(test_fault_injection m)
+    add_test(NAME fault_injection_test COMMAND test_fault_injection)
+
     add_executable(test_fdir_isr
         test_fdir_isr.c
         ../../src/services/fault/fault_manager.c
@@ -221,11 +249,15 @@ if(NOT PICO_BUILD)
         ../../src/core/system_state.c
         ../../src/control/ekf.c
         ../../src/control/quaternion.c
+        ../../src/drivers/mag/mag_calib.c
+        ../../src/drivers/env/sht31_stub.c
+        ../../src/drivers/rtc/ds3231_stub.c
+        ../../src/drivers/sun_sensor_stub.c
     )
     target_include_directories(test_sensor_read_task PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     )
-    target_link_libraries(test_sensor_read_task m)
+    target_link_libraries(test_sensor_read_task wcet_lib m)
     add_test(NAME sensor_read_task_test COMMAND test_sensor_read_task)
 
     # PR-8 gate: Attitude Control Task DLA migration — FM guard, imu_valid guard,
@@ -242,7 +274,7 @@ if(NOT PICO_BUILD)
     target_include_directories(test_attitude_control_task PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     )
-    target_link_libraries(test_attitude_control_task m)
+    target_link_libraries(test_attitude_control_task wcet_lib m)
     add_test(NAME attitude_control_task_test COMMAND test_attitude_control_task)
 
     # PR-10 gate: Health Monitor Task — verify fault_manager_tick() and
@@ -261,7 +293,7 @@ if(NOT PICO_BUILD)
     target_include_directories(test_health_monitor_task PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     )
-    target_link_libraries(test_health_monitor_task m)
+    target_link_libraries(test_health_monitor_task wcet_lib m)
     add_test(NAME health_monitor_task_test COMMAND test_health_monitor_task)
 
     add_executable(test_ekf
@@ -295,7 +327,7 @@ if(NOT PICO_BUILD)
         ../../src/drivers/host_spi_gpio_stubs.c
     )
     target_include_directories(test_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
-    target_link_libraries(test_watchdog m)
+    target_link_libraries(test_watchdog wcet_lib m)
     add_test(NAME watchdog_test COMMAND test_watchdog)
 
     # PR-17 gate: Momentum Dump — init, degenerate B guard, cross-product accuracy,
@@ -320,9 +352,13 @@ if(NOT PICO_BUILD)
         ../../src/core/system_state.c
         ../../src/control/ekf.c
         ../../src/control/quaternion.c
+        ../../src/drivers/env/sht31_stub.c
+        ../../src/drivers/rtc/ds3231_stub.c
+        ../../src/drivers/sun_sensor_stub.c
+        ../../src/drivers/mag/mag_calib.c
     )
     target_include_directories(test_hmc5883l PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
-    target_link_libraries(test_hmc5883l m)
+    target_link_libraries(test_hmc5883l wcet_lib m)
     add_test(NAME hmc5883l_test COMMAND test_hmc5883l)
 
     # PR-19 gate: EKF yaw update via magnetometer.
@@ -337,6 +373,79 @@ if(NOT PICO_BUILD)
     target_include_directories(test_ekf_mag PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
     target_link_libraries(test_ekf_mag m)
     add_test(NAME ekf_mag_test COMMAND test_ekf_mag)
+
+    # BH1750 light sensor driver stub + data layer integration tests.
+    # Compiles the real host stub so tests exercise actual code.
+    # sensor_read_task.c + data_layer.c pulled in for integration tests.
+    add_executable(test_bh1750
+        test_bh1750.c
+        ../../src/drivers/light/bh1750_stub.c
+        ../../src/tasks/sensor_read_task.c
+        ../../src/core/data_layer.c
+        ../../src/core/system_state.c
+        ../../src/control/ekf.c
+        ../../src/control/quaternion.c
+        ../../src/drivers/rtc/ds3231_stub.c
+        ../../src/drivers/sun_sensor_stub.c
+        ../../src/drivers/mag/mag_calib.c
+    )
+    target_include_directories(test_bh1750 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+    target_link_libraries(test_bh1750 wcet_lib m)
+    add_test(NAME bh1750_test COMMAND test_bh1750)
+
+    # INA219 Power Monitor Driver Tests
+    # T-INA-01..10: Init, is_present, power calculation, data layer integration
+    add_executable(test_ina219
+        test_ina219.c
+        ../../src/drivers/power/ina219_stub.c
+        ../../src/tasks/sensor_read_task.c
+        ../../src/core/data_layer.c
+        ../../src/core/system_state.c
+        ../../src/control/ekf.c
+        ../../src/control/quaternion.c
+        ../../src/drivers/rtc/ds3231_stub.c
+        ../../src/drivers/sun_sensor_stub.c
+        ../../src/drivers/mag/mag_calib.c
+    )
+    target_include_directories(test_ina219 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+    target_link_libraries(test_ina219 wcet_lib m)
+    add_test(NAME ina219_test COMMAND test_ina219)
+
+    # DS3231 RTC Driver Tests
+    # T-DS3231-01..09: Init, is_present, read_time, set_time, epoch conversion, data layer
+    add_executable(test_ds3231
+        test_ds3231.c
+        ../../src/drivers/rtc/ds3231_stub.c
+        ../../src/drivers/env/sht31_stub.c
+        ../../src/tasks/sensor_read_task.c
+        ../../src/core/data_layer.c
+        ../../src/core/system_state.c
+        ../../src/control/ekf.c
+        ../../src/control/quaternion.c
+        ../../src/drivers/sun_sensor_stub.c
+        ../../src/drivers/mag/mag_calib.c
+    )
+    target_include_directories(test_ds3231 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+    target_link_libraries(test_ds3231 wcet_lib m)
+    add_test(NAME ds3231_test COMMAND test_ds3231)
+
+    # SHT31 Temperature/Humidity Driver Tests
+    # T-SHT31-01..11: Init, is_present, constants, heater, data layer integration
+    add_executable(test_sht31
+        test_sht31.c
+        ../../src/drivers/env/sht31_stub.c
+        ../../src/tasks/sensor_read_task.c
+        ../../src/core/data_layer.c
+        ../../src/core/system_state.c
+        ../../src/control/ekf.c
+        ../../src/control/quaternion.c
+        ../../src/drivers/rtc/ds3231_stub.c
+        ../../src/drivers/sun_sensor_stub.c
+        ../../src/drivers/mag/mag_calib.c
+    )
+    target_include_directories(test_sht31 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+    target_link_libraries(test_sht31 wcet_lib m)
+    add_test(NAME sht31_test COMMAND test_sht31)
 
     # PR-21 gate: Unit-quaternion utility library.
     # T-QAT-01..05: euler round-trip, q⊗q*=identity, normalize unit norm,
@@ -493,4 +602,35 @@ if(NOT PICO_BUILD)
     )
     target_link_libraries(test_pwm_hal m)
     add_test(NAME pwm_hal_test COMMAND test_pwm_hal)
+
+    # CRC8 Checksum Tests
+    # T-CRC-01..05: Basic CRC, zeros, ones, string, hex conversion
+    add_executable(test_crc8
+        test_crc8.c
+    )
+    target_link_libraries(test_crc8 m)
+    add_test(NAME crc8_test COMMAND test_crc8)
+
+    # Sun Sensor Data Layer Tests (disabled - missing mocks)
+    # add_executable(test_sun_sensor
+    #     test_sun_sensor.c
+    #     ../../src/core/data_layer.c
+    #     ../../src/core/system_state.c
+    # )
+    # target_include_directories(test_sun_sensor PRIVATE
+    #     ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+    # )
+    # target_link_libraries(test_sun_sensor wcet_lib m)
+    # add_test(NAME sun_sensor_test COMMAND test_sun_sensor)
+
+    # IMU calibration unit tests
+    # TODO: Enable when host test works (linker issues with mpu6050.c)
+    # add_executable(test_imu_calib
+    #     test_imu_calib.c
+    #     ../../src/drivers/imu/imu_calib.c
+    #     ../../src/drivers/imu/mpu6050.c
+    # )
+    # target_include_directories(test_imu_calib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+    # target_link_libraries(test_imu_calib wcet_lib m)
+    # add_test(NAME imu_calib_test COMMAND test_imu_calib)
 endif()
