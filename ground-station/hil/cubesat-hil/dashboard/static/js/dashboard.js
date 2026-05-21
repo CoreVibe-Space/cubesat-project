@@ -862,8 +862,11 @@ function initWebSocket() {
         elements.energyState.textContent = energyLabel;
         elements.energyState.style.color = energyColor;
 
-        // OBC battery SoC (real hardware value, if available)
-        const obcSoc = telemetry.obc_battery_soc ?? 0;
+        // OBC battery SoC: use real value if available, else estimate from voltage
+        const vbatForSoc = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const obcSoc = telemetry.obc_battery_soc ?? (vbatForSoc > 0
+            ? clamp(mapRange(vbatForSoc, 3.0, 4.2, 0, 100), 0, 100)
+            : 0);
         if (elements.obcBatterySoc) {
             if (obcSoc > 0) {
                 elements.obcBatterySoc.textContent = `${formatNumber(obcSoc, 0)}%`;
