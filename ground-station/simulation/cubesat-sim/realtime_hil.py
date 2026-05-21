@@ -45,6 +45,8 @@ class RealtimeData:
     gps_valid: bool = False
     gps_lat: float = 0.0
     gps_lon: float = 0.0
+    gps_alt: float = 0.0
+    gps_satellites: int = 0
     flags: int = 0
     received: bool = False
     
@@ -58,6 +60,9 @@ class RealtimeData:
     current: int = 0
     power: int = 0
     solar_current: int = 0
+    solar_voltage_mv: int = 0
+    solar_power_mw: int = 0
+    battery_mv: int = 0
     battery_soc: float = 0.0
     obc_battery_soc: float = 0.0
     mode: int = 0
@@ -213,6 +218,8 @@ class BrokerPublisher:
                 "gps_valid": real_data.gps_valid,
                 "gps_lat": real_data.gps_lat,
                 "gps_lon": real_data.gps_lon,
+                "gps_alt": real_data.gps_alt,
+                "gps_satellites": real_data.gps_satellites,
                 "temp": real_data.temp,
                 "humidity": real_data.humidity,
                 "lux": real_data.lux,
@@ -221,7 +228,10 @@ class BrokerPublisher:
                 "voltage": real_data.voltage,
                 "current": real_data.current,
                 "power": real_data.power,
-                "solar_mA": solar_mA,
+                "battery_mv": real_data.battery_mv,
+                "solar_voltage_mv": real_data.solar_voltage_mv,
+                "solar_current_ma": real_data.solar_current,
+                "solar_power_mw": real_data.solar_power_mw,
                 "battery_soc": real_data.battery_soc if real_data else 0.0,
                 "obc_battery_soc": real_data.obc_battery_soc if real_data else 0.0,
                 "mode": real_data.mode,
@@ -456,15 +466,18 @@ class GroundStationLink(SatelliteLinkBase):
         data.rates_rad_s = np.zeros(3)
         
         data.flags = int(payload.get('f', 0))
-        data.imu_valid = True
+        data.imu_valid = bool(data.flags & 0x01)
         data.temp_valid = 't' in payload
         data.energy_state = (data.flags >> 5) & 0x07  # bits 5-7
         
+        # GPS: g=[lat,lon,alt], v=valid, s=satellites
         gps = payload.get('g', [0, 0, 0])
-        if isinstance(gps, (list, tuple)) and any(float(v) != 0.0 for v in gps):
-            data.gps_valid = True
-            data.gps_lat = float(gps[0])
-            data.gps_lon = float(gps[1])
+        if isinstance(gps, (list, tuple)):
+            data.gps_lat = float(gps[0]) if len(gps) > 0 else 0.0
+            data.gps_lon = float(gps[1]) if len(gps) > 1 else 0.0
+            data.gps_alt = float(gps[2]) if len(gps) > 2 else 0.0
+        data.gps_valid = int(payload.get('v', 0)) != 0
+        data.gps_satellites = int(payload.get('s', 0))
         
         # Temperature, humidity, lux
         if 't' in payload:
@@ -480,12 +493,20 @@ class GroundStationLink(SatelliteLinkBase):
         if 'sy' in payload:
             data.sun_y = float(payload['sy'])
         
-        # Power
+        # Power: p=[bus_mv, current_ma, power_mw], b=battery_mv (ADC0 raw)
         pwr = payload.get('p', [0, 0, 0])
         if isinstance(pwr, (list, tuple)):
             data.voltage = int(pwr[0]) if len(pwr) > 0 else 0
             data.current = int(pwr[1]) if len(pwr) > 1 else 0
             data.power = int(pwr[2]) if len(pwr) > 2 else 0
+        data.battery_mv = int(payload.get('b', 0))
+        
+        # Solar: sp=[voltage_mv, current_ma, power_mw]
+        sol = payload.get('sp', [0, 0, 0])
+        if isinstance(sol, (list, tuple)):
+            data.solar_voltage_mv = int(sol[0]) if len(sol) > 0 else 0
+            data.solar_current = int(sol[1]) if len(sol) > 1 else 0
+            data.solar_power_mw = int(sol[2]) if len(sol) > 2 else 0
         
         # Mode
         data.mode = int(payload.get('m', 0))
@@ -545,15 +566,20 @@ class GroundStationLink(SatelliteLinkBase):
         data.temp_valid = bool(data.flags & 0x02)
         data.energy_state = (data.flags >> 5) & 0x07  # bits 5-7
         
-        data.gps_lat = float(g[9])     # g
-        data.gps_lon = float(g[10])
+        data.gps_lat = float(g[9])     # g: lat
+        data.gps_lon = float(g[10])    # g: lon
+        data.gps_alt = float(g[11])    # g: alt (m)
         data.gps_valid = int(g[12]) != 0  # v
+        data.gps_satellites = int(g[13])  # s
         
         data.voltage = int(g[14])      # p: bus_voltage_mv
         data.current = int(g[15])      # p: current_ma
         data.power = int(g[16])        # p: power_mw
+        data.battery_mv = int(g[17])   # b: battery_mv (ADC0 raw)
         
-        data.solar_current = int(g[19])  # sp: solar_current_ma
+        data.solar_voltage_mv = int(g[18])  # sp: solar_voltage_mv
+        data.solar_current = int(g[19])     # sp: solar_current_ma
+        data.solar_power_mw = int(g[20])    # sp: solar_power_mw
         
         data.sun_x = float(g[21])      # sx
         data.sun_y = float(g[22])      # sy
