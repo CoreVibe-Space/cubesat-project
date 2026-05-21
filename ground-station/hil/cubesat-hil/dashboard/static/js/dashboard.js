@@ -35,8 +35,10 @@
         alertTempCriticalLow: -20,   // °C
         alertVoltageWarning: 4.5,      // V (bus 5V regulado)
         alertVoltageCritical: 4.0,     // V (bus 5V crítico)
-        alertBatteryWarning: 20,     // %
-        alertBatteryCritical: 10,    // %
+        alertBatteryWarning: 20,       // %
+        alertBatteryCritical: 10,      // %
+        alertBatteryVoltageWarning: 3.3,   // V (LiPo 1S LOW threshold)
+        alertBatteryVoltageCritical: 3.0,  // V (LiPo 1S EMERGENCY threshold)
     };
 
     // ========================================
@@ -1251,12 +1253,34 @@ function addLogEntry(telemetry, animate) {
         }
         
         // Power/Battery alerts
+        // Bus voltage (5V regulated) vs Battery voltage (LiPo 1S 3.0-4.2V)
         const powerPanel = document.querySelector('.power-panel');
         powerPanel.classList.remove('alert-warning', 'alert-critical');
-        if (vbat < CONFIG.alertVoltageCritical || batteryPercent < CONFIG.alertBatteryCritical) {
+        
+        // Bus voltage alert (5V bus)
+        const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        if (vbus > 0 && vbus < CONFIG.alertVoltageCritical) {
             powerPanel.classList.add('alert-critical');
-        } else if (vbat < CONFIG.alertVoltageWarning || batteryPercent < CONFIG.alertBatteryWarning) {
+        } else if (vbus > 0 && vbus < CONFIG.alertVoltageWarning) {
             powerPanel.classList.add('alert-warning');
+        }
+        
+        // Battery voltage alert (LiPo 1S 3.0-4.2V)
+        // Use energy_state from OBC for most accurate alert, fall back to voltage
+        const energy = telemetry.energy_state ?? ((telemetry.flags ?? 0) >> 5 & 0x07);
+        if (energy >= 3 || (vbat > 0 && vbat < CONFIG.alertBatteryVoltageCritical)) {
+            powerPanel.classList.add('alert-critical');
+        } else if (energy >= 2 || (vbat > 0 && vbat < CONFIG.alertBatteryVoltageWarning)) {
+            powerPanel.classList.add('alert-warning');
+        }
+        
+        // Battery SoC alert (overrides to more severe if battery is critical)
+        if (batteryPercent > 0) {
+            if (batteryPercent < CONFIG.alertBatteryCritical) {
+                powerPanel.classList.add('alert-critical');
+            } else if (batteryPercent < CONFIG.alertBatteryWarning) {
+                powerPanel.classList.add('alert-warning');
+            }
         }
     }
 
