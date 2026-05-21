@@ -246,15 +246,20 @@ class TelemetryServer:
                 gps_lon=real.get("gps_lon", 0.0),
                 gps_alt=real.get("gps_alt", 0.0),
                 gps_valid=1 if real.get("gps_valid", False) else 0,
-                satellites=real.get("satellites", 0),
+                satellites=real.get("gps_satellites", 0),
                 voltage=real.get("voltage", 0),
                 current=real.get("current", 0),
                 power=real.get("power", 0),
                 sun_sensor_x=real.get("sun_x", 0.0),
                 sun_sensor_y=real.get("sun_y", 0.0),
                 flags=real.get("flags", 0),
-                solar_current=real.get("solar_mA", 0),
+                solar_current=real.get("solar_current_ma", real.get("solar_mA", 0)),
                 battery_soc=int(real.get("battery_soc", 0) * 100),
+                # New OBC fields
+                battery_mv=real.get("battery_mv", 0),
+                solar_voltage_mv=real.get("solar_voltage_mv", 0),
+                solar_power_mw=real.get("solar_power_mw", 0),
+                energy_state=real.get("energy_state", (real.get("flags", 0) >> 5) & 0x07),
                 _crc_matched=True,
             )
 
