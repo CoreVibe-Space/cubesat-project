@@ -127,7 +127,7 @@ def generate_telemetry():
         sim.sol_v = 6.5 + random.uniform(-0.3, 0.3)
         sim.sol_p = int(sim.sol_v * 1000 * sim.isol / 1000)  # mW
         
-        base_time = 1700000000 + sim.time_offset
+        base_time = time.time()
         
         # Build OBC-style flags byte (telemetry_task.c bit definitions):
         #   Bit 0: IMU_VALID, Bit 1: TEMP_VALID, Bit 2: HUMIDITY_VALID,
