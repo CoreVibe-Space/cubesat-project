@@ -128,6 +128,12 @@ class HC12Telemetry:
     solar_current: int = 0
     battery_soc: int = 0
     
+    # New OBC fields
+    battery_mv: int = 0       # Raw battery voltage via ADC0 [mV]
+    solar_voltage_mv: int = 0  # Solar panel voltage [mV]
+    solar_power_mw: int = 0   # Solar panel power [mW]
+    energy_state: int = 0     # 0=NOMINAL, 1=LOW, 2=CRITICAL, 3=EMERGENCY
+    
     # Internal computed CRC for validation
     _computed_crc: int = field(default=0, repr=False)
     _crc_matched: bool = field(default=True, repr=False)
@@ -170,6 +176,12 @@ class HC12Telemetry:
             'flags': self.flags,
             'crc8': self.crc8,
             'is_valid': self.is_valid,
+            # New OBC fields
+            'battery_mv': self.battery_mv,
+            'vbat_voltage': round(self.battery_mv / 1000, 2) if self.battery_mv else 0.0,
+            'solar_voltage_mv': self.solar_voltage_mv,
+            'solar_power_mw': self.solar_power_mw,
+            'energy_state': self.energy_state,
         }
 
 
@@ -256,32 +268,37 @@ class HC12Parser:
             self.crc_errors += 1
         
         # Step 6: Map to HC12Telemetry
-        telemetry = HC12Telemetry(
-            timestamp=data.get('ts', 0),
-            mission_phase=data.get('m', 0),
-            attitude_roll=self._get_nested(data, 'a', 0, 0.0),
-            attitude_pitch=self._get_nested(data, 'a', 1, 0.0),
-            attitude_yaw=self._get_nested(data, 'a', 2, 0.0),
-            temperature=data.get('t', 0.0),
-            humidity=data.get('h', 0.0),
-            lux=data.get('l', 0.0),
-            gps_lat=self._get_nested(data, 'g', 0, 0.0),
-            gps_lon=self._get_nested(data, 'g', 1, 0.0),
-            gps_alt=self._get_nested(data, 'g', 2, 0.0),
-            gps_valid=data.get('v', 0),
-            satellites=data.get('s', 0),
-            voltage=self._get_nested(data, 'p', 0, 0),
-            current=self._get_nested(data, 'p', 1, 0),
-            power=self._get_nested(data, 'p', 2, 0),
-            sun_sensor_x=data.get('sx', 0.0),
-            sun_sensor_y=data.get('sy', 0.0),
-            flags=data.get('f', 0),
-            solar_current=data.get('sol', 0),
-            battery_soc=data.get('bat', 0),
-            crc8=provided_crc,
-            _computed_crc=computed_crc,
-            _crc_matched=crc_matched,
-        )
+            telemetry = HC12Telemetry(
+                timestamp=data.get('ts', 0),
+                mission_phase=data.get('m', 0),
+                attitude_roll=self._get_nested(data, 'a', 0, 0.0),
+                attitude_pitch=self._get_nested(data, 'a', 1, 0.0),
+                attitude_yaw=self._get_nested(data, 'a', 2, 0.0),
+                temperature=data.get('t', 0.0),
+                humidity=data.get('h', 0.0),
+                lux=data.get('l', 0.0),
+                gps_lat=self._get_nested(data, 'g', 0, 0.0),
+                gps_lon=self._get_nested(data, 'g', 1, 0.0),
+                gps_alt=self._get_nested(data, 'g', 2, 0.0),
+                gps_valid=data.get('v', 0),
+                satellites=data.get('s', 0),
+                voltage=self._get_nested(data, 'p', 0, 0),
+                current=self._get_nested(data, 'p', 1, 0),
+                power=self._get_nested(data, 'p', 2, 0),
+                sun_sensor_x=data.get('sx', 0.0),
+                sun_sensor_y=data.get('sy', 0.0),
+                flags=data.get('f', 0),
+                solar_current=data.get('sol', self._get_nested(data, 'sp', 1, 0)),
+                battery_soc=data.get('bat', 0),
+                # New OBC fields
+                battery_mv=data.get('b', 0),
+                solar_voltage_mv=self._get_nested(data, 'sp', 0, 0),
+                solar_power_mw=self._get_nested(data, 'sp', 2, 0),
+                energy_state=(data.get('f', 0) >> 5) & 0x07,
+                crc8=provided_crc,
+                _computed_crc=computed_crc,
+                _crc_matched=crc_matched,
+            )
         
         return telemetry
     
