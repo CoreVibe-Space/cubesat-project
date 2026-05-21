@@ -383,18 +383,17 @@ class TelemetryBridge:
             if msg_type == MessageType.PUBLISH.value and topic == Topics.TELEMETRY.value:
                 data = message.get("data", {})
                 
-                # Check for real data (from realtime_hil) or direct data
+                # Always use real OBC telemetry data, not the full data dict.
+                # The full dict contains top-level roll/pitch/yaw and missing fields
+                # that would fall back to defaults (temp=20.0, hum=50.0, etc.)
                 real_data = data.get("real")
                 if real_data:
-                    # realtime_hil format: use the "real" nested data
                     source_data = real_data
-                else:
-                    # Direct data format
-                    source_data = data
-                
-                # Use unified canonical transformation
-                canonical_data = transform_to_canonical(source_data)
-                self._forward_to_dashboard(canonical_data)
+                    source_data["is_real_hardware"] = True
+                    
+                    # Use unified canonical transformation
+                    canonical_data = transform_to_canonical(source_data)
+                    self._forward_to_dashboard(canonical_data)
                 
             elif msg_type == MessageType.PUBLISH.value and topic in ["hil", b"hil"]:
                 data = message.get("data", {})
@@ -415,7 +414,11 @@ class TelemetryBridge:
         hc12_packet = _convert_to_hc12_standalone(self, obc_data)
         
         # Build POST payload: HC12 packet + optional OBC battery for separate display
-        post_payload = {"packet": hc12_packet}
+        post_payload = {
+            "packet": hc12_packet,
+            "obc_battery_soc": int(obc_data.get("obc_battery_soc", 0)),
+            "is_real_hardware": bool(obc_data.get("is_real_hardware", False))
+        }
         obc_bat = obc_data.get("obc_battery_soc", 0)
         if obc_bat > 0:
             post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100

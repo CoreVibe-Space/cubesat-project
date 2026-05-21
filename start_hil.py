@@ -10,11 +10,13 @@ import sys
 import os
 import signal
 import argparse
+import socket
 from datetime import datetime
 
 # Default Configuration
 DEFAULT_PORT = "/dev/cu.usbserial-1120"
 DEFAULT_LOG_DIR = "logs"
+DEFAULT_VIEWER3D_PORT = 8050
 processes = []
 log_files = []
 
@@ -45,7 +47,7 @@ def open_log_file(log_dir: str, service_name: str) -> object:
         return None, None
 
 
-def get_commands(port, use_orbital=False, use_viewer3d=False):
+def get_commands(port, use_orbital=False, use_viewer3d=False, use_viewer3d_port=DEFAULT_VIEWER3D_PORT, use_hil_mock=False):
     commands = [
         {
             "name": "BROKER",
@@ -74,18 +76,28 @@ def get_commands(port, use_orbital=False, use_viewer3d=False):
     
     # Add 3D visualizer
     if use_viewer3d:
+        cmd = [sys.executable, "-m", "ground-station.microservices.launcher", "--viewer3d"]
+        if use_viewer3d_port:
+            cmd += ["--viewer3d-port", str(use_viewer3d_port)]
         commands.append({
             "name": "VIEWER3D",
-            "cmd": [sys.executable, "-m", "ground-station.microservices.launcher", "--viewer3d"],
+            "cmd": cmd,
             "wait": 3
         })
     
     # HIL always last (publishes telemetry to broker that viewer3d consumes)
-    commands.append({
-        "name": "HIL",
-        "cmd": [sys.executable, "ground-station/simulation/cubesat-sim/realtime_hil.py", "--gs", "--port", port, "--publish"],
-        "wait": 1
-    })
+    if use_hil_mock:
+        commands.append({
+            "name": "HIL",
+            "cmd": [sys.executable, "ground-station/simulation/cubesat-sim/realtime_hil.py", "--mock", "--publish"],
+            "wait": 1
+        })
+    else:
+        commands.append({
+            "name": "HIL",
+            "cmd": [sys.executable, "ground-station/simulation/cubesat-sim/realtime_hil.py", "--gs", "--port", port, "--publish"],
+            "wait": 1
+        })
     
     return commands
 
@@ -110,11 +122,35 @@ def signal_handler(sig, frame):
 signal.signal(signal.SIGINT, signal_handler)
 
 
+def is_port_free(host: str, port: int) -> bool:
+    """Return True if the TCP port is available on the given host."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def find_free_port(preferred_port: int, host: str = "127.0.0.1", max_tries: int = 20) -> int:
+    """Find a free TCP port starting at the preferred port."""
+    port = preferred_port
+    for _ in range(max_tries):
+        if is_port_free(host, port):
+            return port
+        port += 1
+    return preferred_port
+
+
 def main():
     parser = argparse.ArgumentParser(description="Launch CubeSat HIL Environment")
     parser.add_argument("--port", default=DEFAULT_PORT, help=f"Serial port for HIL (default: {DEFAULT_PORT})")
     parser.add_argument("--orbital", action="store_true", help="Start orbital propagator for GPS fallback")
     parser.add_argument("--viewer3d", action="store_true", help="Start 3D visualizer (PyVista)")
+    parser.add_argument("--viewer3d-port", type=int, default=DEFAULT_VIEWER3D_PORT,
+                        help=f"Port for the 3D viewer (default: {DEFAULT_VIEWER3D_PORT})")
+    parser.add_argument("--hil-mock", action="store_true", help="Start realtime_hil in mock mode (no serial required)")
     parser.add_argument("--log-dir", default=DEFAULT_LOG_DIR,
                         help=f"Directory for per-service log files (default: {DEFAULT_LOG_DIR})")
     args = parser.parse_args()
@@ -122,16 +158,26 @@ def main():
     log_dir = args.log_dir
     ensure_log_dir(log_dir)
 
+    viewer3d_port = find_free_port(args.viewer3d_port) if args.viewer3d else args.viewer3d_port
+
     print("\033[94m" + "="*50)
     print("🚀 Starting CubeSat HIL Environment")
+    commands = get_commands(
+        args.port,
+        use_orbital=args.orbital,
+        use_viewer3d=args.viewer3d,
+        use_viewer3d_port=viewer3d_port,
+        use_hil_mock=args.hil_mock
+    )
     print(f"   📁 Logs: {os.path.abspath(log_dir)}")
     if args.orbital:
         print("   🛰️ GPS Fallback: Orbital Propagator ACTIVE")
     if args.viewer3d:
-        print("   🌐 Viewer3D: ACTIVE (subscribe to broker)")
+        print(f"   🌐 Viewer3D: ACTIVE (subscribe to broker) on port {viewer3d_port}")
+    if args.hil_mock:
+        print("   🧪 HIL: MOCK mode (no serial port required)")
     print("="*50 + "\033[0m")
     
-    commands = get_commands(args.port, use_orbital=args.orbital, use_viewer3d=args.viewer3d)
     
     for entry in commands:
         name = entry["name"]
@@ -156,7 +202,7 @@ def main():
     print("✅ Environment is UP and RUNNING!")
     print("Dashboard: http://localhost:5000")
     if args.viewer3d:
-        print("Viewer3D: http://localhost:8050")
+        print(f"Viewer3D: http://localhost:{viewer3d_port}")
     print("Press Ctrl+C to stop all services.")
     print("="*50 + "\033[0m\n")
     

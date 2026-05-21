@@ -92,6 +92,15 @@ class OrbitalVisualizerConfig(ComponentConfig):
     window_width: int = 1200
     window_height: int = 800
 
+@dataclass
+class OrbitalVisualizer3DConfig(ComponentConfig):
+    """Configuration for the 3D orbital visualizer."""
+    component_name: str = "orbital_visualizer_3d"
+    update_fps: int = 30
+    earth_radius: float = 6371000.0
+    orbit_altitude: float = 400000.0
+    viewer_port: int = 8050
+
 
 class MessageFormat(Enum):
     """Message format types."""

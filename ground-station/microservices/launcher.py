@@ -286,6 +286,12 @@ Examples:
         help="Start the 3D orbital viewer (pyvista)"
     )
     parser.add_argument(
+        "--viewer3d-port",
+        type=int,
+        default=8050,
+        help="Port for the 3D orbital viewer (default: 8050)"
+    )
+    parser.add_argument(
         "-v", "--verbose",
         action="store_true",
         help="Enable verbose logging"
@@ -384,7 +390,8 @@ Examples:
         from .orbital_visualizer_3d import OrbitalVisualizer3D
         visualizer = OrbitalVisualizer3D(
             broker_host=args.broker_host,
-            broker_port=args.broker_port
+            broker_port=args.broker_port,
+            viewer_port=args.viewer3d_port
         )
         visualizer.run()
         return

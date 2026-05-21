@@ -430,6 +430,10 @@
         vbatVoltage: document.getElementById('vbatVoltage'),
         ibusCurrent: document.getElementById('ibusCurrent'),
         isolCurrent: document.getElementById('isolCurrent'),
+        busPower: document.getElementById('busPower'),
+        solarVoltage: document.getElementById('solarVoltage'),
+        solarPower: document.getElementById('solarPower'),
+        energyState: document.getElementById('energyState'),
         obcBatterySoc: document.getElementById('obcBatterySoc'),
         
         latitude: document.getElementById('latitude'),
@@ -824,6 +828,9 @@ function initWebSocket() {
         const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
+        const pbus = telemetry.power_mw ?? telemetry.pbus_mw ?? 0;
+        const solV = telemetry.solar_voltage_mv ? telemetry.solar_voltage_mv / 1000 : 0;
+        const solP = telemetry.solar_power_mw ?? 0;
 
         // Battery SoC: use Coulomb-counted value if available, else voltage inference
         const batterySoc = telemetry.battery_soc ?? 0;
@@ -839,6 +846,19 @@ function initWebSocket() {
         elements.vbatVoltage.textContent = `${formatNumber(vbat, 2)} V`;
         elements.ibusCurrent.textContent = `${formatNumber(ibus, 0)} mA`;
         elements.isolCurrent.textContent = `${formatNumber(isol, 0)} mA`;
+        elements.busPower.textContent = `${formatNumber(pbus, 0)} mW`;
+        elements.solarVoltage.textContent = `${formatNumber(solV, 2)} V`;
+        elements.solarPower.textContent = `${formatNumber(solP, 0)} mW`;
+
+        // Energy state from flags[7:5]: 0=NOMINAL, 1=LOW, 2=CRITICAL, 3=EMERGENCY
+        const rawFlags = telemetry.flags ?? 0;
+        const energy = telemetry.energy_state ?? ((rawFlags >> 5) & 0x07);
+        const energyLabels = ['NOMINAL', 'LOW', 'CRITICAL', 'EMRGNCY'];
+        const energyColors = ['#10b981', '#f59e0b', '#fb923c', '#ef4444'];
+        const energyLabel = energyLabels[energy] ?? 'UNKNOWN';
+        const energyColor = energyColors[energy] ?? '#9ca8b8';
+        elements.energyState.textContent = energyLabel;
+        elements.energyState.style.color = energyColor;
 
         // OBC battery SoC (real hardware value, if available)
         const obcSoc = telemetry.obc_battery_soc ?? 0;
@@ -944,14 +964,30 @@ function initWebSocket() {
     }
 
     function updateFlags(telemetry) {
-        // Define flags based on telemetry fields
+        // Flags byte from OBC firmware (telemetry_task.c):
+        //   Bit 0: IMU_VALID      sensor valid
+        //   Bit 1: TEMP_VALID     sensor valid
+        //   Bit 2: HUMIDITY_VALID sensor valid
+        //   Bit 3: LUX_VALID      sensor valid
+        //   Bit 4: RTC_VALID      RTC data fresh
+        //   Bits 7:5: energy_state (shown in Power panel)
+        const rawFlags = telemetry.flags ?? 0;
+
+        // COMM = ground station heartbeat: true if we received valid telemetry
+        // in the last 5 seconds (computed client-side, not from OBC flags byte)
+        const now = Date.now() / 1000;
+        const packetAge = now - (telemetry.timestamp ?? now);
+        const commActive = telemetry.is_valid && packetAge < 5;
+
         const flags = [
-            { name: 'SAFE', active: telemetry.safe_mode ?? ((telemetry.flags & 1) > 0) },
-            { name: 'COMM', active: telemetry.comm_active ?? ((telemetry.flags & 2) > 0) },
-            { name: 'GPS', active: (telemetry.gps_fix ?? telemetry.gps_valid) > 0 },
-            { name: 'SOLAR', active: (telemetry.isol_current ?? 0) > 100 },
-            { name: 'BURN', active: telemetry.burning ?? ((telemetry.flags & 4) > 0) },
-            { name: 'DEPLOY', active: telemetry.deployed ?? ((telemetry.flags & 8) > 0) },
+            { name: 'IMU',   active: Boolean(rawFlags & 0x01) },
+            { name: 'TEMP',  active: Boolean(rawFlags & 0x02) },
+            { name: 'HUMID', active: Boolean(rawFlags & 0x04) },
+            { name: 'LUX',   active: Boolean(rawFlags & 0x08) },
+            { name: 'RTC',   active: Boolean(rawFlags & 0x10) },
+            { name: 'COMM',  active: commActive },
+            { name: 'GPS',   active: (telemetry.gps_fix ?? telemetry.gps_valid ?? 0) > 0 },
+            { name: 'SOLAR', active: (telemetry.solar_power_mw ?? telemetry.isol_current ?? 0) > 50 },
         ];
 
         // Clear and rebuild flags grid
@@ -969,7 +1005,6 @@ function initWebSocket() {
                 item.classList.add('active');
                 activeCount++;
             } else if (flag.active === false) {
-                // False could be warning or normal depending on flag
                 item.classList.add('warning');
                 warningCount++;
             }
