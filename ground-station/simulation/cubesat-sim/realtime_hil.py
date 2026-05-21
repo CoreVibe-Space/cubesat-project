@@ -17,6 +17,7 @@ import argparse
 import time
 import json
 import sys
+import os
 import numpy as np
 from datetime import datetime
 from typing import Optional
@@ -60,6 +61,34 @@ class RealtimeData:
     battery_soc: float = 0.0
     obc_battery_soc: float = 0.0
     mode: int = 0
+    energy_state: int = 0  # 0=NOMINAL, 1=LOW, 2=CRITICAL, 3=EMERGENCY (from flags bits 5-7)
+
+
+def find_usb_serial_port(preferred_port: str) -> Optional[str]:
+    """Find a usable USB serial port when the preferred port is unavailable."""
+    if preferred_port and os.path.exists(preferred_port):
+        return preferred_port
+
+    try:
+        import serial.tools.list_ports
+        ports = list(serial.tools.list_ports.comports())
+    except Exception:
+        return preferred_port
+
+    usb_ports = []
+    for p in ports:
+        device = getattr(p, "device", None)
+        if not device:
+            continue
+        name = device.lower()
+        if any(tok in name for tok in ("usbserial", "usbmodem", "ttyusb", "ttyacm", "cu.usbserial", "cu.usbmodem")):
+            usb_ports.append(device)
+
+    if usb_ports:
+        return usb_ports[0]
+    if ports:
+        return getattr(ports[0], "device", preferred_port)
+    return preferred_port
 
 
 class BrokerPublisher:
@@ -161,9 +190,9 @@ class BrokerPublisher:
         if not self._connected:
             return
         
-        roll_deg = np.degrees(real_data.attitude_rad[0]) if real_data.received else 0.0
-        pitch_deg = np.degrees(real_data.attitude_rad[1]) if real_data.received else 0.0
-        yaw_deg = np.degrees(real_data.attitude_rad[2]) if real_data.received else 0.0
+        # Use REAL OBC attitude for published telemetry, not sim_euler_deg.
+        # sim_euler_deg decays over time (fusion mode) and is only for the 3D viewer.
+        real_euler_deg = real_data.attitude_rad * 180.0 / np.pi
         
         msg = {
             "type": "PUBLISH",
@@ -173,9 +202,9 @@ class BrokerPublisher:
                 "uptime": t,
                 "cpu_usage": 10.0,
                 "memory_usage": 50.0,
-                "roll": roll_deg,
-                "pitch": pitch_deg,
-                "yaw": yaw_deg,
+                "roll": float(real_euler_deg[0]),
+                "pitch": float(real_euler_deg[1]),
+                "yaw": float(real_euler_deg[2]),
                 "real": {
                 "timestamp_ms": real_data.timestamp_ms,
                 "attitude_rad": real_data.attitude_rad.tolist(),
@@ -195,7 +224,8 @@ class BrokerPublisher:
                 "solar_mA": solar_mA,
                 "battery_soc": real_data.battery_soc if real_data else 0.0,
                 "obc_battery_soc": real_data.obc_battery_soc if real_data else 0.0,
-                "mode": real_data.mode
+                "mode": real_data.mode,
+                "energy_state": real_data.energy_state
             } if real_data else None,
                 "error_count": 0,
                 "command_count": 0,
@@ -215,9 +245,9 @@ class BrokerPublisher:
                     "altitude": 400.0,
                     "velocity": 7.6,
                     "simulation_time": t,
-                    "roll": roll_deg,
-                    "pitch": pitch_deg,
-                    "yaw": yaw_deg,
+                    "roll": float(real_euler_deg[0]),
+                    "pitch": float(real_euler_deg[1]),
+                    "yaw": float(real_euler_deg[2]),
                     "source": "gps"
                 }
             }
@@ -313,14 +343,61 @@ class GroundStationLink(SatelliteLinkBase):
             return True
         except serial.SerialException as e:
             print(f"[GS] Connection error: {e}", file=sys.stderr)
+            if not getattr(self, "_tried_fallback", False):
+                self._tried_fallback = True
+                fallback = find_usb_serial_port(self.port)
+                if fallback and fallback != self.port:
+                    print(f"[GS] Retrying with fallback USB port: {fallback}", file=sys.stderr)
+                    self.port = fallback
+                    return self.connect()
             return False
-
-    def start(self):
-        pass
 
     def stop(self):
         if self._ser and self._ser.is_open:
             self._ser.close()
+
+    def start(self):
+        """Initialize the GS MCU: wait for boot, then set JSON telemetry format.
+        
+        The GS MCU (Arduino + HC-12) boots and prints a help menu, then
+        automatically starts forwarding OBC radio packets to serial. We only
+        need to switch telemetry format to JSON — no CAPTURE command needed
+        (that's for the camera payload, not telemetry).
+        """
+        if not self._ser or not self._ser.is_open:
+            return
+        
+        import time as _time
+        
+        # Wait for GS MCU to finish booting (menu text appears after ~2s)
+        # Poll until we see data or timeout after 5s
+        boot_timeout = 5.0
+        boot_start = _time.monotonic()
+        while _time.monotonic() - boot_start < boot_timeout:
+            if self._ser.in_waiting:
+                # Drain the boot menu
+                self._ser.read(self._ser.in_waiting)
+                _time.sleep(0.2)  # Give it a moment for more menu text
+                while self._ser.in_waiting:
+                    self._ser.read(self._ser.in_waiting)
+                break
+            _time.sleep(0.25)
+        
+        # Small pause before sending commands
+        _time.sleep(0.3)
+        
+        # Switch OBC to JSON format so telemetry arrives as clean [JSON] lines
+        self._ser.write(b"TLMFMT=JSON\r\n")
+        _time.sleep(0.2)
+        
+        # Drain command echo responses
+        try:
+            while self._ser.in_waiting:
+                self._ser.read(self._ser.in_waiting)
+        except Exception:
+            pass
+        
+        print("[GS] Init complete (TLMFMT=JSON)")
 
     def send_command(self, command: str) -> bool:
         """Send command to Ground Station serial port."""
@@ -381,6 +458,7 @@ class GroundStationLink(SatelliteLinkBase):
         data.flags = int(payload.get('f', 0))
         data.imu_valid = True
         data.temp_valid = 't' in payload
+        data.energy_state = (data.flags >> 5) & 0x07  # bits 5-7
         
         gps = payload.get('g', [0, 0, 0])
         if isinstance(gps, (list, tuple)) and any(float(v) != 0.0 for v in gps):
@@ -421,6 +499,68 @@ class GroundStationLink(SatelliteLinkBase):
         data.received = True
         return data
     
+    def _parse_tlm_format(self, line: str) -> Optional[RealtimeData]:
+        """Parse [TLM] text format from OBC firmware (default format).
+        
+        Format: [TLM] m=3 a=-0.0,0.0,2.1 t=25.0 h=45.0 l=100.0 r=12345678 
+                 f=0x12 g=19.88,-58.4,400.0 v=0 s=0 p=5000,250,1250 b=4100 
+                 sp=5200,100,500 sx=0.5 sy=0.5 c=FA
+        """
+        pattern = (
+            r'\[TLM\]\s+'
+            r'm=(\d+)\s+'                          # mode
+            r'a=([-\d.]+),([-\d.]+),([-\d.]+)\s+'  # attitude roll,pitch,yaw (rad)
+            r't=([-\d.]+)\s+'                       # temperature
+            r'h=([-\d.]+)\s+'                       # humidity
+            r'l=([-\d.]+)\s+'                       # lux
+            r'r=(\d+)\s+'                           # rtc_timestamp
+            r'f=(0x[0-9a-fA-F]+)\s+'               # flags (hex)
+            r'g=([-\d.]+),([-\d.]+),([-\d.]+)\s+'  # gps_lat,gps_lon,gps_alt
+            r'v=(\d+)\s+'                           # gps_valid
+            r's=(\d+)\s+'                           # gps_satellites
+            r'p=(\d+),(\d+),(\d+)\s+'              # bus_mv,current_ma,power_mw
+            r'b=(\d+)\s+'                           # battery_mv
+            r'sp=(\d+),(\d+),(\d+)\s+'             # solar_mv,solar_ma,solar_mw
+            r'sx=([-\d.]+)\s+'                      # sun_x
+            r'sy=([-\d.]+)\s+'                      # sun_y
+            r'c=[0-9a-fA-F]{2}'                     # CRC8 (ignored)
+        )
+        match = re.search(pattern, line)
+        if not match:
+            return None
+        
+        data = RealtimeData()
+        g = match.groups()
+        
+        data.mode = int(g[0])          # m
+        data.attitude_rad = np.array([float(g[1]), float(g[2]), float(g[3])])  # a
+        data.rates_rad_s = np.zeros(3)
+        data.temp = float(g[4])        # t
+        data.humidity = float(g[5])    # h
+        data.lux = float(g[6])         # l
+        data.timestamp_ms = int(g[7])  # r (seconds from RTC; used as ms)
+        
+        data.flags = int(g[8], 16)     # f
+        data.imu_valid = bool(data.flags & 0x01)
+        data.temp_valid = bool(data.flags & 0x02)
+        data.energy_state = (data.flags >> 5) & 0x07  # bits 5-7
+        
+        data.gps_lat = float(g[9])     # g
+        data.gps_lon = float(g[10])
+        data.gps_valid = int(g[12]) != 0  # v
+        
+        data.voltage = int(g[14])      # p: bus_voltage_mv
+        data.current = int(g[15])      # p: current_ma
+        data.power = int(g[16])        # p: power_mw
+        
+        data.solar_current = int(g[19])  # sp: solar_current_ma
+        
+        data.sun_x = float(g[21])      # sx
+        data.sun_y = float(g[22])      # sy
+        
+        data.received = True
+        return data
+
     def _parse_line(self, line: str) -> Optional[RealtimeData]:
         """Parse Ground Station format line (Text, HC12 JSON, or [telemetry])."""
         if '[JSON]' in line:
@@ -461,9 +601,18 @@ class GroundStationLink(SatelliteLinkBase):
                 data.flags = flags
                 data.imu_valid = bool(flags & 0x01)
                 data.temp_valid = bool(flags & 0x02)
+                data.energy_state = (flags >> 5) & 0x07  # bits 5-7
                 
                 data.received = True
                 return data
+            except Exception:
+                pass
+                
+        if '[TLM]' in line or line.startswith('[TLM]'):
+            try:
+                parsed = self._parse_tlm_format(line)
+                if parsed and parsed.received:
+                    return parsed
             except Exception:
                 pass
                 
@@ -552,7 +701,13 @@ class GroundStationLink(SatelliteLinkBase):
         return None
 
     def get_latest(self) -> Optional[RealtimeData]:
-        """Read and parse available data from serial port."""
+        """Read and parse available data from serial port.
+        
+        After TLMFMT=JSON is sent, the OBC switches to [JSON] format.
+        Any stale [TLM] packets still in the buffer from before the
+        format switch are ignored to avoid interleaving old default
+        telemetry with live real data.
+        """
         if not self._ser or not self._ser.is_open:
             return None
         
@@ -565,13 +720,25 @@ class GroundStationLink(SatelliteLinkBase):
                 line, self._buffer = self._buffer.split(b"\n", 1)
                 line = line.strip().decode('utf-8', errors='ignore')
                 
-                if "Mode=" in line or "[JSON]" in line or "[telemetry]" in line:
+                if "Mode=" in line or "[JSON]" in line or "[telemetry]" in line or "[TLM]" in line:
                     parsed = self._parse_line(line)
                     if parsed:
-                        self._latest_data = parsed
+                        # Once we've seen a [JSON] packet, ignore stale [TLM]
+                        # packets leftover from before the format switch.
+                        if "[JSON]" in line:
+                            self._latest_data = parsed
+                            self._json_seen = True
+                        elif "[TLM]" in line:
+                            # Only accept [TLM] if we haven't seen JSON yet
+                            if not getattr(self, '_json_seen', False):
+                                self._latest_data = parsed
+                        elif "Mode=" in line:
+                            if not getattr(self, '_json_seen', False):
+                                self._latest_data = parsed
+                        else:
+                            self._latest_data = parsed
                 elif line.strip():
                     # Capture unparsed lines as command responses
-                    # Avoid noise like raw [telemetry] if parsing failed
                     if not line.startswith("[GS]") and not line.startswith("->"):
                         self._responses.append(line)
         except Exception:
@@ -737,14 +904,8 @@ def main():
     initialized = False
     last_sync = 0.0
     
-    # Simulated orbital position (Buenos Aires, Argentina default)
-    sim_lat = -34.6
-    sim_lon = -58.4
-    sim_alt = 400.0
-    
     t = 0.0
     last_print = 0.0
-    last_orbital_publish = 0.0
     
     try:
         while True:
@@ -775,19 +936,9 @@ def main():
             
             # Publish to broker
             if publisher and has_real:
-                use_gps = real_data.gps_valid
-                gps_lat = real_data.gps_lat if use_gps else None
-                gps_lon = real_data.gps_lon if use_gps else None
-                
-                if not use_gps or real_data.gps_lat is None:
-                    sim_lat += 0.01
-                    if sim_lat > 90:
-                        sim_lat = -90
-                        sim_lon += 0.02
-                    if sim_lon > 180:
-                        sim_lon = -180
-                    gps_lat = sim_lat
-                    gps_lon = sim_lon
+                # GPS is handled by the orbital propagator microservice
+                # (launched with --orbital). We do NOT publish GPS from here
+                # to avoid TWO sources overwriting each other's orbital data.
                 
                 # Fallback solar current if OBC doesn't provide it (mock between 150-250 mA)
                 solar_mA = real_data.solar_current
@@ -808,12 +959,13 @@ def main():
                         pass  # Keep default 0.0
                 
                 # Map OBC mode (int) to state string for viewer
+                # From flight_mode.h: FM_BOOT=0, FM_SAFE=1, FM_DETUMBLE=2,
+                # FM_NOMINAL=3, FM_DIAGNOSTIC=4, FM_PAYLOAD=5
                 OBC_MODE_MAP = {0: "BOOT", 1: "SAFE", 2: "DETUMBLE", 3: "NOMINAL",
-                                4: "CRITICAL", 5: "OFF"}
+                                4: "DIAGNOSTIC", 5: "PAYLOAD"}
                 obc_state_str = OBC_MODE_MAP.get(real_data.mode, "UNKNOWN")
                 
                 publisher.publish(real_data, sim_euler_deg, t, obc_state_str, 
-                                  gps_lat=gps_lat, gps_lon=gps_lon, use_gps=True,
                                   solar_mA=solar_mA)
             
             # Check for commands from dashboard

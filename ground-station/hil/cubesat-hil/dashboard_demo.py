@@ -49,7 +49,11 @@ class SimState:
         self.vbus = 5.0
         self.vbat = 3.85
         self.ibus = 150
+        self.pbus = 750
         self.isol = 180
+        self.sol_v = 6.5
+        self.sol_p = 650
+        self.energy = 0  # 0=NOMINAL, 1=LOW, 2=CRITICAL, 3=EMERGENCY
         self.lat = -34.6037
         self.lon = -58.3816
         self.alt = 400000
@@ -58,12 +62,6 @@ class SimState:
         self.gps_fix = 2
         self.sun_x = 0.85
         self.sun_y = 0.72
-        self.safe_mode = 0
-        self.comm_active = 1
-        self.gps_valid = 2
-        self.solar_ok = 1
-        self.burning = 0
-        self.deployed = 1
         self.packets_received = 0
         self.packets_valid = 0
 
@@ -112,9 +110,29 @@ def generate_telemetry():
         
         # Mode transitions (rare)
         if random.random() < 0.01:
-            sim.mode = (sim.mode + 1) % 4
+            sim.mode = (sim.mode + 1) % 6  # 0-5: BOOT..PAYLOAD
+        
+        # Energy state from battery voltage (LiPo 1S thresholds)
+        if sim.vbat >= 3.6:
+            sim.energy = 0  # NOMINAL
+        elif sim.vbat >= 3.3:
+            sim.energy = 1  # LOW
+        elif sim.vbat >= 3.0:
+            sim.energy = 2  # CRITICAL
+        else:
+            sim.energy = 3  # EMERGENCY
+        
+        # Power bus = V * I
+        sim.pbus = int(sim.vbus * sim.ibus)
+        sim.sol_v = 6.5 + random.uniform(-0.3, 0.3)
+        sim.sol_p = int(sim.sol_v * 1000 * sim.isol / 1000)  # mW
         
         base_time = 1700000000 + sim.time_offset
+        
+        # Build OBC-style flags byte (telemetry_task.c bit definitions):
+        #   Bit 0: IMU_VALID, Bit 1: TEMP_VALID, Bit 2: HUMIDITY_VALID,
+        #   Bit 3: LUX_VALID,  Bit 4: RTC_VALID, Bits 7:5: energy_state
+        obc_flags = (sim.energy << 5) | 0x1F  # all sensors valid + energy
         
         return {
             "timestamp": base_time,
@@ -135,6 +153,11 @@ def generate_telemetry():
             "ibus_current": int(sim.ibus),
             "current": int(sim.ibus),
             "isol_current": int(sim.isol),
+            "power_mw": sim.pbus,
+            "pbus_mw": sim.pbus,
+            "solar_voltage_mv": int(sim.sol_v * 1000),
+            "solar_power_mw": sim.sol_p,
+            "energy_state": sim.energy,
             "latitude": round(sim.lat, 6),
             "gps_lat": round(sim.lat, 6),
             "longitude": round(sim.lon, 6),
@@ -150,13 +173,7 @@ def generate_telemetry():
             "sun_y": round(sim.sun_y, 2),
             "sx": round(sim.sun_x, 2),
             "sy": round(sim.sun_y, 2),
-            "safe_mode": sim.safe_mode,
-            "comm_active": sim.comm_active,
-            "gps_valid": sim.gps_valid,
-            "solar_ok": sim.solar_ok,
-            "burning": sim.burning,
-            "deployed": sim.deployed,
-            "flags": (sim.safe_mode | (sim.comm_active << 1) | (sim.burning << 2) | (sim.deployed << 3)),
+            "flags": obc_flags,
             "gps_source": "propagator",
             "gps_propagator_lat": round(sim.lat, 6),
             "gps_propagator_lon": round(sim.lon, 6),

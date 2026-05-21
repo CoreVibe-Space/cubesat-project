@@ -176,12 +176,23 @@ class TelemetryServer:
                                             "longitude": data.get("longitude", 0.0),
                                             "altitude": data.get("altitude", 400.0)
                                         }
+                                elif topic_str == "orbital_propagator":
+                                    # Orbital propagator publishes orbital_state to this topic
+                                    data = msg.get("data", {})
+                                    with self._orbital_lock:
+                                        self._last_orbital_state = {
+                                            "latitude": data.get("latitude", 0.0),
+                                            "longitude": data.get("longitude", 0.0),
+                                            "altitude": data.get("altitude", 400.0)
+                                        }
                                 elif topic_str == "command_responses":
                                     response = msg.get("data", "")
                                     if response:
                                         response_str = response.decode() if isinstance(response, bytes) else response
                                         logger.info(f"Response from broker: {response_str[:50]}")
                                         self.add_command_response(response_str)
+                                elif topic_str == "telemetry":
+                                    self._process_broker_telemetry(msg.get("data", {}))
                             except:
                                 pass
                 else:
@@ -191,6 +202,81 @@ class TelemetryServer:
             except Exception:
                 pass
             time.sleep(0.01)
+
+    def _process_broker_telemetry(self, data: dict) -> None:
+        """Process telemetry data received from the broker and store it.
+
+        Broker publishes format (from realtime_hil.py BrokerPublisher.publish()):
+        {
+            "obc_state": "...",
+            "roll": float, "pitch": float, "yaw": float,
+            "real": {
+                "timestamp_ms": int,
+                "flags": int,
+                "gps_valid": bool, "gps_lat": float, "gps_lon": float,
+                "temp": float, "humidity": float, "lux": float,
+                "sun_x": float, "sun_y": float,
+                "voltage": int, "current": int, "power": int,
+                "solar_mA": int, "battery_soc": float,  # battery_soc is 0.0-1.0
+                "mode": int
+            }
+        }
+
+        Converts to HC12Telemetry.to_dict() format for dashboard compatibility.
+        """
+        if not data:
+            return
+
+        real = data.get("real")
+        if not real:
+            return
+
+        try:
+            # Map broker telemetry format to HC12Telemetry-compatible dict
+            telemetry = HC12Telemetry(
+                timestamp=real.get("timestamp_ms", 0),
+                mission_phase=real.get("mode", 0),
+                attitude_roll=data.get("roll", 0.0),
+                attitude_pitch=data.get("pitch", 0.0),
+                attitude_yaw=data.get("yaw", 0.0),
+                temperature=real.get("temp", 0.0),
+                humidity=real.get("humidity", 0.0),
+                lux=real.get("lux", 0.0),
+                gps_lat=real.get("gps_lat", 0.0),
+                gps_lon=real.get("gps_lon", 0.0),
+                gps_alt=real.get("gps_alt", 0.0),
+                gps_valid=1 if real.get("gps_valid", False) else 0,
+                satellites=real.get("satellites", 0),
+                voltage=real.get("voltage", 0),
+                current=real.get("current", 0),
+                power=real.get("power", 0),
+                sun_sensor_x=real.get("sun_x", 0.0),
+                sun_sensor_y=real.get("sun_y", 0.0),
+                flags=real.get("flags", 0),
+                solar_current=real.get("solar_mA", 0),
+                battery_soc=int(real.get("battery_soc", 0) * 100),
+                _crc_matched=True,
+            )
+
+            with self._lock:
+                self._store.add(telemetry)
+                # Ensure OBC battery is set if provided
+                if real.get("obc_battery_soc", 0) > 0:
+                    self._store._buffer[-1]['obc_battery_soc'] = int(real.get("obc_battery_soc") * 100)
+                self._packets_stored += 1
+            self._packets_received += 1
+
+            if _socketio is not None:
+                _socketio.emit('telemetry', telemetry.to_dict())
+
+            logger.debug(
+                f"Broker telemetry stored and emitted: mode={telemetry.mission_phase}, "
+                f"temp={telemetry.temperature}, "
+                f"v={telemetry.voltage}mV, "
+                f"bat={telemetry.battery_soc}%"
+            )
+        except Exception as e:
+            logger.warning(f"Failed to process broker telemetry: {e}")
 
     def _connect_to_broker(self):
         """Establish connection to the message broker."""
@@ -203,7 +289,8 @@ class TelemetryServer:
             self._broker_socket.send(json.dumps(reg_msg).encode() + b"\n")
             
             # Subscribe to topics we want to receive
-            for topic in ["telemetry", "orbital_state", "command_responses"]:
+            # orbital_propagator is the topic used by the orbital propagator microservice
+            for topic in ["telemetry", "orbital_state", "orbital_propagator", "command_responses"]:
                 sub_msg = {"type": "SUBSCRIBE", "topic": topic}
                 self._broker_socket.send(json.dumps(sub_msg).encode() + b"\n")
             
@@ -504,19 +591,21 @@ def _register_routes(app: Any) -> None:
         # Try JSON first
         packet = ''
         obc_battery_soc = 0
+        is_real_hardware = False
         try:
             import json
             data = json.loads(raw_body)
             if isinstance(data, dict):
                 packet = data.get('packet', '')
                 obc_battery_soc = int(data.get('obc_battery_soc', 0))
+                is_real_hardware = bool(data.get('is_real_hardware', False))
         except (json.JSONDecodeError, UnicodeDecodeError):
             # Fallback: raw text body
             packet = raw_body
         
         if not packet:
             return jsonify({'error': 'Empty packet'}), 400
-        
+            
         # Parse and store
         telemetry, status = _server.process_packet(packet, obc_battery_soc=obc_battery_soc)
         
@@ -526,9 +615,13 @@ def _register_routes(app: Any) -> None:
                 'message': 'Failed to parse packet',
             }), 400
         
+        # Update the stored packet with the is_real_hardware flag
+        with _server._lock:
+            _server._store._buffer[-1]['is_real_hardware'] = is_real_hardware
+            
         # Broadcast via WebSocket if available
         if _socketio is not None:
-            _socketio.emit('telemetry', telemetry.to_dict())
+            _socketio.emit('telemetry', _server._store._buffer[-1])
         
         # Return status
         response = {

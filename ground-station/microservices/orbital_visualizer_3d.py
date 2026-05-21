@@ -41,10 +41,11 @@ class OrbitalVisualizer3D:
     
     EARTH_TEXTURE_URL = None  # Set dynamically in __init__
     
-    def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555):
+    def __init__(self, broker_host: str = "127.0.0.1", broker_port: int = 5555, viewer_port: int = 8050):
         self.logger = logging.getLogger("orbital_visualizer_3d")
         self.broker_host = broker_host
         self.broker_port = broker_port
+        self.viewer_port = viewer_port
         
         self._socket: Optional[socket.socket] = None
         self._running = False
@@ -980,14 +981,14 @@ class OrbitalVisualizer3D:
             
             return fig, telemetry, orbital, status, camera_eye
         
-        self.logger.info("Starting 3D Visualizer at http://127.0.0.1:8050")
+        self.logger.info(f"Starting 3D Visualizer at http://127.0.0.1:{self.viewer_port}")
         print("\n" + "="*60)
         print("  CubeSat HIL - 3D Orbital Visualizer")
-        print("  Open browser: http://127.0.0.1:8050")
+        print(f"  Open browser: http://127.0.0.1:{self.viewer_port}")
         print("  Camera: Drag to rotate, scroll to zoom")
         print("="*60 + "\n")
         
-        self._dash_app.run(debug=False, host='127.0.0.1', port=8050, use_reloader=False)
+        self._dash_app.run(debug=False, host='127.0.0.1', port=self.viewer_port, use_reloader=False)
 
     def clear_trail(self) -> None:
         """Clear the orbit trail."""
