@@ -23,6 +23,8 @@
     --accent-cyan-dim: rgba(0, 212, 255, 0.12);
     --accent-cyan-glow: rgba(0, 212, 255, 0.5);
     --accent-magenta: #d946ef;
+    --accent-magenta-glow: rgba(217, 70, 239, 0.5);
+    --accent-sun: #f59e0b;
 
     --status-green: #10b981;
     --status-green-glow: rgba(16, 185, 129, 0.5);
@@ -31,6 +33,7 @@
     --status-red: #ef4444;
     --status-red-glow: rgba(239, 68, 68, 0.5);
     --status-orange: #fb923c;
+    --status-orange-glow: rgba(251, 146, 60, 0.5);
 
     --font-ui: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
@@ -472,6 +475,32 @@ body {
     border-color: #fff;
     box-shadow: 0 0 12px var(--accent-cyan-glow), 0 0 20px var(--accent-cyan-dim);
     transform: scale(1.15);
+}
+
+/* Mode-specific colors for active timeline dots */
+#modeBoot.active .step-dot {
+    background: var(--status-yellow);
+    box-shadow: 0 0 12px var(--status-yellow-glow), 0 0 20px rgba(245, 158, 11, 0.2);
+}
+#modeSafe.active .step-dot {
+    background: var(--status-red);
+    box-shadow: 0 0 12px var(--status-red-glow), 0 0 20px rgba(239, 68, 68, 0.2);
+}
+#modeDetumble.active .step-dot {
+    background: var(--status-orange);
+    box-shadow: 0 0 12px var(--status-orange-glow), 0 0 20px rgba(251, 146, 60, 0.2);
+}
+#modeNominal.active .step-dot {
+    background: var(--status-green);
+    box-shadow: 0 0 12px var(--status-green-glow), 0 0 20px rgba(16, 185, 129, 0.2);
+}
+#modeDiagnostic.active .step-dot {
+    background: var(--accent-cyan);
+    box-shadow: 0 0 12px var(--accent-cyan-glow), 0 0 20px var(--accent-cyan-dim);
+}
+#modePayload.active .step-dot {
+    background: var(--accent-magenta);
+    box-shadow: 0 0 12px var(--accent-magenta-glow), 0 0 20px rgba(217, 70, 239, 0.2);
 }
 
 .step-label {
