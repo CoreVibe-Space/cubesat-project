@@ -410,6 +410,8 @@
         modeSafe: document.getElementById('modeSafe'),
         modeDetumble: document.getElementById('modeDetumble'),
         modeNominal: document.getElementById('modeNominal'),
+        modeDiagnostic: document.getElementById('modeDiagnostic'),
+        modePayload: document.getElementById('modePayload'),
         
         attitudeCanvas: document.getElementById('attitudeCanvas'),
         attitudeValue: document.getElementById('attitudeValue'),
@@ -596,13 +598,23 @@ function initWebSocket() {
     
     function updateFlightMode(telemetry) {
         const mode = telemetry.mission_phase ?? 0;
-        // OBC flight modes: 0=BOOT, 1=SAFE, 2=DETUMBLE, 3=NOMINAL
-        const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL'];
+        // OBC flight modes: 0=BOOT, 1=SAFE, 2=DETUMBLE, 3=NOMINAL, 4=DIAGNOSTIC, 5=PAYLOAD
+        const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL', 'DIAGNOSTIC', 'PAYLOAD'];
         const subtitles = [
             'Initializing systems...',
-            'Safe mode - waiting',
-            'Detumbling active',
-            'Mission nominal'
+            'Safe mode — minimal loads',
+            'Detumbling — B-dot active',
+            'Nominal — 3-axis control',
+            'Diagnostic — ground command',
+            'Payload operations active'
+        ];
+        const modeColors = [
+            'var(--status-yellow)',
+            'var(--status-red)',
+            'var(--status-orange)',
+            'var(--status-green)',
+            'var(--accent-cyan)',
+            'var(--accent-magenta)'
         ];
 
         const modeName = modes[mode] || 'UNKNOWN';
@@ -611,6 +623,11 @@ function initWebSocket() {
         elements.flightMode.textContent = modeName;
         elements.modeSubtitle.textContent = subtitles[mode] || '';
         elements.modeIndicator.textContent = modeName;
+        // Color the indicator badge to match the current mode
+        if (mode >= 0 && mode < modeColors.length) {
+            elements.modeIndicator.style.color = modeColors[mode];
+            elements.modeIndicator.style.borderColor = modeColors[mode];
+        }
 
         // Update timeline
         const modeSteps = [
@@ -618,6 +635,8 @@ function initWebSocket() {
             elements.modeSafe,
             elements.modeDetumble,
             elements.modeNominal,
+            elements.modeDiagnostic,
+            elements.modePayload,
         ];
 
         modeSteps.forEach((step, index) => {
@@ -978,18 +997,24 @@ function initWebSocket() {
         //   Bits 7:5: energy_state (shown in Power panel)
         const rawFlags = telemetry.flags ?? 0;
 
+        // Helper: check if a telemetry field has a real reading (non-default value)
+        const hasData = (val) => val !== undefined && val !== null && val !== 0;
+
         // COMM = ground station heartbeat: true if we received valid telemetry
         // in the last 5 seconds (computed client-side, not from OBC flags byte)
         const now = Date.now() / 1000;
         const packetAge = now - (telemetry.timestamp ?? now);
         const commActive = telemetry.is_valid && packetAge < 5;
 
+        // Each flag is active if EITHER the OBC flags byte says so,
+        // OR the telemetry data contains a real sensor reading (data-driven fallback).
+        // This handles cases where the OBC flags byte isn't updated but data flows.
         const flags = [
-            { name: 'IMU',   active: Boolean(rawFlags & 0x01) },
-            { name: 'TEMP',  active: Boolean(rawFlags & 0x02) },
-            { name: 'HUMID', active: Boolean(rawFlags & 0x04) },
-            { name: 'LUX',   active: Boolean(rawFlags & 0x08) },
-            { name: 'RTC',   active: Boolean(rawFlags & 0x10) },
+            { name: 'IMU',   active: Boolean(rawFlags & 0x01) || hasData(telemetry.attitude_roll) || hasData(telemetry.roll) },
+            { name: 'TEMP',  active: Boolean(rawFlags & 0x02) || hasData(telemetry.temperature) || hasData(telemetry.obc_temp) },
+            { name: 'HUMID', active: Boolean(rawFlags & 0x04) || hasData(telemetry.humidity) },
+            { name: 'LUX',   active: Boolean(rawFlags & 0x08) || (telemetry.lux ?? 0) > 0 },
+            { name: 'RTC',   active: Boolean(rawFlags & 0x10) || (telemetry.timestamp ?? 0) > 1000000 },
             { name: 'COMM',  active: commActive },
             { name: 'GPS',   active: (telemetry.gps_fix ?? telemetry.gps_valid ?? 0) > 0 },
             { name: 'SOLAR', active: (telemetry.solar_power_mw ?? telemetry.isol_current ?? 0) > 50 },
@@ -1100,7 +1125,7 @@ function addLogEntry(telemetry, animate) {
         `;
         
         const mode = telemetry.mission_phase ?? 0;
-        const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL'];
+        const modes = ['BOOT', 'SAFE', 'DETUMBLE', 'NOMINAL', 'DIAGNOSTIC', 'PAYLOAD'];
         html += `
             <div class="detail-section">
                 <div class="detail-section-title">Flight Mode</div>
