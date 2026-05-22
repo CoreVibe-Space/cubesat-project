@@ -351,7 +351,7 @@
         state.charts.temp.update('none');
 
         // Voltage & Battery
-        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const batterySoc = telemetry.battery_soc ?? 0;
         const batteryPercent = batterySoc > 0
             ? clamp(batterySoc, 0, 100)
@@ -846,7 +846,7 @@ function initWebSocket() {
 
     function updatePower(telemetry) {
         const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
         const pbus = telemetry.power_mw ?? telemetry.pbus_mw ?? 0;
@@ -882,7 +882,7 @@ function initWebSocket() {
         elements.energyState.style.color = energyColor;
 
         // OBC battery SoC: use real value if available, else estimate from voltage
-        const vbatForSoc = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbatForSoc = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const obcSoc = telemetry.obc_battery_soc ?? (vbatForSoc > 0
             ? clamp(mapRange(vbatForSoc, 3.0, 4.2, 0, 100), 0, 100)
             : 0);
@@ -1158,7 +1158,7 @@ function addLogEntry(telemetry, animate) {
         `;
         
         const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
         const detailBatterySoc = telemetry.battery_soc ?? 0;
@@ -1265,7 +1265,7 @@ function addLogEntry(telemetry, animate) {
     
     function checkAlerts(telemetry) {
         const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
-        const vbat = telemetry.vbat_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
         const batterySoc = telemetry.battery_soc ?? 0;
         const batteryPercent = batterySoc > 0
             ? clamp(batterySoc, 0, 100)

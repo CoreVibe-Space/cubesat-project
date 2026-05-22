@@ -178,7 +178,7 @@ class HC12Telemetry:
             'is_valid': self.is_valid,
             # New OBC fields
             'battery_mv': self.battery_mv,
-            'vbat_voltage': round(self.battery_mv / 1000, 2) if self.battery_mv else 0.0,
+            'vbat_voltage': round(self.battery_mv / 1000, 2) if self.battery_mv else None,
             'solar_voltage_mv': self.solar_voltage_mv,
             'solar_power_mw': self.solar_power_mw,
             'energy_state': self.energy_state,
