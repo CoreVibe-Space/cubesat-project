@@ -133,6 +133,7 @@ class HC12Telemetry:
     solar_voltage_mv: int = 0  # Solar panel voltage [mV]
     solar_power_mw: int = 0   # Solar panel power [mW]
     energy_state: int = 0     # 0=NOMINAL, 1=LOW, 2=CRITICAL, 3=EMERGENCY
+    received_at: float = 0.0  # Server receive time (Unix epoch), for COMM heartbeat
     
     # Internal computed CRC for validation
     _computed_crc: int = field(default=0, repr=False)
@@ -182,6 +183,7 @@ class HC12Telemetry:
             'solar_voltage_mv': self.solar_voltage_mv,
             'solar_power_mw': self.solar_power_mw,
             'energy_state': self.energy_state,
+            'received_at': self.received_at,
         }
 
 

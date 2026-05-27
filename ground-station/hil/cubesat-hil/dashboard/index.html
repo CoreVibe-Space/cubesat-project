@@ -48,12 +48,22 @@
                     <span class="subtitle">Telemetry Dashboard</span>
                 </div>
             </div>
+            <div class="header-center">
+                <div class="utc-display">
+                    <span class="utc-time" id="utcClock">--:--:--</span>
+                    <span class="utc-label">UTC</span>
+                </div>
+            </div>
             <div class="header-right">
+                <div class="time-group">
+                    <span class="obc-time" id="obcTimestamp">OBC --:--:--</span>
+                    <span class="time-separator">|</span>
+                    <span class="local-time" id="localTimestamp">Local --:--:--</span>
+                </div>
                 <div class="connection-status" id="connectionStatus">
                     <span class="status-dot"></span>
                     <span class="status-text">Connecting...</span>
                 </div>
-                <div class="timestamp" id="lastUpdate">--:--:--</div>
                 <button id="toggleConsoleBtn" class="header-btn console-toggle">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="4 17 12 9 20 17"></polyline>

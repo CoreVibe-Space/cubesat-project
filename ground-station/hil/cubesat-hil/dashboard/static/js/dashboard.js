@@ -111,6 +111,73 @@
     }
 
     /**
+     * Format a Date in UTC as HH:MM:SS
+     */
+    function formatUTCTime(date) {
+        return date.toLocaleTimeString('en-US', { 
+            hour12: false, 
+            hour: '2-digit', 
+            minute: '2-digit', 
+            second: '2-digit',
+            timeZone: 'UTC'
+        });
+    }
+
+    /**
+     * Format a Date in local timezone as HH:MM:SS
+     */
+    function formatLocalTime(date) {
+        return date.toLocaleTimeString('en-US', { 
+            hour12: false, 
+            hour: '2-digit', 
+            minute: '2-digit', 
+            second: '2-digit'
+        });
+    }
+
+    /**
+     * Start live UTC clock in the header center (updates every second)
+     */
+    function startUtcClock() {
+        function tick() {
+            if (elements.utcClock) {
+                elements.utcClock.textContent = formatUTCTime(new Date());
+            }
+        }
+        tick();
+        setInterval(tick, 1000);
+    }
+
+    /**
+     * Resolve telemetry timestamp to milliseconds since epoch
+     */
+    function resolveTimestampMs(timestamp) {
+        if (!timestamp) return null;
+        return (timestamp > 1e11) ? timestamp 
+             : (timestamp > 1e9) ? timestamp * 1000 
+             : timestamp;
+    }
+
+    /**
+     * Update OBC timestamp (UTC) and local time in the header right
+     */
+    function updateTimestamps(telemetry) {
+        if (!elements.obcTimestamp || !elements.localTimestamp) return;
+
+        const ms = resolveTimestampMs(telemetry.timestamp);
+        if (!ms) {
+            elements.obcTimestamp.textContent = 'OBC --:--:--';
+            elements.localTimestamp.textContent = 'Local --:--:--';
+            return;
+        }
+
+        const date = new Date(ms);
+        elements.obcTimestamp.textContent = `OBC ${formatUTCTime(date)}`;
+        // Local time = operator's local time (browser), independent of OBC clock
+        elements.localTimestamp.textContent = `Local ${formatLocalTime(new Date())}`;
+    }
+
+    /**
      * Format GPS coordinate
      */
     function formatCoord(value, isLatitude) {
@@ -401,7 +468,9 @@
     // ========================================
     const elements = {
         connectionStatus: document.getElementById('connectionStatus'),
-        lastUpdate: document.getElementById('lastUpdate'),
+        utcClock: document.getElementById('utcClock'),
+        obcTimestamp: document.getElementById('obcTimestamp'),
+        localTimestamp: document.getElementById('localTimestamp'),
         
         flightMode: document.getElementById('flightMode'),
         modeSubtitle: document.getElementById('modeSubtitle'),
@@ -569,8 +638,8 @@ function initWebSocket() {
             state.packetsErrors++;
         }
 
-        // Update timestamp
-        elements.lastUpdate.textContent = formatTime(telemetry.timestamp);
+        // Update OBC timestamp and local time
+        updateTimestamps(telemetry);
 
         // Update all panels
         updateFlightMode(telemetry);
@@ -1001,9 +1070,11 @@ function initWebSocket() {
         const hasData = (val) => val !== undefined && val !== null && val !== 0;
 
         // COMM = ground station heartbeat: true if we received valid telemetry
-        // in the last 5 seconds (computed client-side, not from OBC flags byte)
+        // in the last 5 seconds (computed client-side, not from OBC flags byte).
+        // Uses received_at (server receive time) when available; falls back to
+        // telemetry.timestamp (which may be ms-since-boot from OBC JSON format).
         const now = Date.now() / 1000;
-        const packetAge = now - (telemetry.timestamp ?? now);
+        const packetAge = now - (telemetry.received_at ?? telemetry.timestamp ?? now);
         const commActive = telemetry.is_valid && packetAge < 5;
 
         // Each flag is active if EITHER the OBC flags byte says so,
@@ -1017,7 +1088,7 @@ function initWebSocket() {
             { name: 'RTC',   active: Boolean(rawFlags & 0x10) || (telemetry.timestamp ?? 0) > 1000000 },
             { name: 'COMM',  active: commActive },
             { name: 'GPS',   active: (telemetry.gps_fix ?? telemetry.gps_valid ?? 0) > 0 },
-            { name: 'SOLAR', active: (telemetry.solar_power_mw ?? telemetry.isol_current ?? 0) > 50 },
+            { name: 'SOLAR', active: (telemetry.solar_power_mw || telemetry.isol_current || 0) > 50 },
         ];
 
         // Clear and rebuild flags grid
@@ -1324,6 +1395,9 @@ function addLogEntry(telemetry, animate) {
         
         // Initialize charts
         initCharts();
+        
+        // Start live UTC clock
+        startUtcClock();
         
         // Initialize WebSocket or polling
         initWebSocket();
