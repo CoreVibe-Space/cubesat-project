@@ -126,9 +126,9 @@ body {
 /* === HEADER === */
 .header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 14px 24px;
+    gap: 16px;
+    padding: 12px 24px;
     background: var(--header-bg);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -141,6 +141,7 @@ body {
     display: flex;
     align-items: center;
     gap: 16px;
+    flex: 1;
 }
 
 .logo {
@@ -176,10 +177,74 @@ body {
     opacity: 0.9;
 }
 
+/* === HEADER CENTER: UTC Clock === */
+.header-center {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: center;
+}
+
+.utc-display {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 20px;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.utc-time {
+    font-family: var(--font-mono);
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--accent-cyan);
+    letter-spacing: 3px;
+    text-shadow: 0 0 20px var(--accent-cyan-glow);
+}
+
+.utc-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+/* === HEADER RIGHT === */
 .header-right {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 16px;
+    flex: 1;
+    justify-content: flex-end;
+}
+
+.time-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.obc-time {
+    color: var(--text-primary);
+    letter-spacing: 0.5px;
+}
+
+.time-separator {
+    color: var(--text-muted);
+    opacity: 0.5;
+}
+
+.local-time {
+    color: var(--text-secondary);
+    letter-spacing: 0.5px;
 }
 
 .connection-status {
@@ -219,17 +284,6 @@ body {
 @keyframes blink {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.35; }
-}
-
-.timestamp {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    color: var(--text-primary);
-    font-weight: 500;
-    letter-spacing: 0.5px;
-    padding: 6px 12px;
-    background: rgba(0,0,0,0.2);
-    border-radius: 8px;
 }
 
 /* === ENHANCED GRID LAYOUT === */

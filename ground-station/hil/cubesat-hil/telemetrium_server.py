@@ -34,6 +34,7 @@ from protocol_hc12 import HC12Parser, HC12Telemetry
 
 import socket
 import json
+import time
 
 
 # Configure logging
@@ -260,6 +261,7 @@ class TelemetryServer:
                 solar_voltage_mv=real.get("solar_voltage_mv", 0),
                 solar_power_mw=real.get("solar_power_mw", 0),
                 energy_state=real.get("energy_state", (real.get("flags", 0) >> 5) & 0x07),
+                received_at=time.time(),
                 _crc_matched=True,
             )
 
@@ -620,9 +622,10 @@ def _register_routes(app: Any) -> None:
                 'message': 'Failed to parse packet',
             }), 400
         
-        # Update the stored packet with the is_real_hardware flag
+        # Update the stored packet with receive time and real hardware flag
         with _server._lock:
             _server._store._buffer[-1]['is_real_hardware'] = is_real_hardware
+            _server._store._buffer[-1]['received_at'] = time.time()
             
         # Broadcast via WebSocket if available
         if _socketio is not None:
