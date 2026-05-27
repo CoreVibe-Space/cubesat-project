@@ -524,6 +524,7 @@
         sunY: document.getElementById('sunY'),
         sunXValue: document.getElementById('sunXValue'),
         sunYValue: document.getElementById('sunYValue'),
+        sunSvg: document.getElementById('sunSvg'),
         
         flagsGrid: document.getElementById('flagsGrid'),
         flagsSummary: document.getElementById('flagsSummary'),
@@ -1019,6 +1020,14 @@ function initWebSocket() {
         
         elements.sunIntensity.textContent = `${formatNumber(intensity, 0)}%`;
         elements.sunAngle.textContent = `${formatNumber(total * 100, 0)} units`;
+
+        // Eclipse mode: when combined sun sensor reading is below cutoff,
+        // the SVG icon switches from a sun to an eclipse (dark moon + corona ring).
+        const ECLIPSE_CUTOFF = 0.1;  // total < 0.1 → eclipse (both sensors near zero)
+        const isEclipse = total < ECLIPSE_CUTOFF;
+        if (elements.sunSvg) {
+            elements.sunSvg.classList.toggle('eclipse', isEclipse);
+        }
 
         // Update sensor bars with color based on intensity
         // 0-30%: red (.low), 30-70%: yellow (.medium), 70-100%: green (.high)
