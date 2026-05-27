@@ -910,6 +910,38 @@ body {
     font-weight: 600;
 }
 
+/* Eclipse mode: hidden by default, shown via .eclipse toggle */
+.eclipse-ring {
+    fill: none;
+    stroke: var(--accent-cyan);
+    stroke-width: 0.5;
+    opacity: 0;
+    transition: opacity 0.8s ease;
+}
+
+.sun-svg.eclipse .sun-core {
+    fill: #1a1a2e;
+    filter: drop-shadow(0 0 4px rgba(100, 140, 255, 0.15));
+    animation: none;
+    transition: fill 0.8s ease, filter 0.8s ease;
+}
+
+.sun-svg.eclipse .eclipse-ring {
+    opacity: 0.6;
+    stroke-dasharray: 4 3;
+    animation: eclipse-orbit 6s linear infinite;
+}
+
+@keyframes eclipse-orbit {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.sun-svg.eclipse .sun-rays line {
+    opacity: 0;
+    transition: opacity 0.8s ease;
+}
+
 .sensor-readings {
     display: flex;
     flex-direction: column;
