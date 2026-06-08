@@ -153,9 +153,17 @@ class TelemetryServer:
         self._orbital_thread.start()
     
     def _receive_orbital_state(self):
-        """Background thread to receive orbital_state and command_responses from broker."""
+        """Background thread to receive orbital_state and command_responses from broker.
+
+        Also sends periodic heartbeats to keep the broker connection alive.
+        If the broker disconnects us (stale detection via topic_ttl), or the
+        socket dies, this thread marks _broker_connected = False so that
+        send_command() can re-establish the connection.
+        """
         import time
         buffer = b""
+        _last_hb = time.monotonic()
+        _hb_interval = 30.0  # send heartbeat every 30s to stay alive
         while self._orbital_thread_running:
             try:
                 if self._broker_connected and self._broker_socket:
@@ -170,21 +178,21 @@ class TelemetryServer:
                                 topic = msg.get("topic", "")
                                 topic_str = topic.decode() if isinstance(topic, bytes) else topic
                                 if topic_str == "orbital_state":
-                                    data = msg.get("data", {})
+                                    odata = msg.get("data", {})
                                     with self._orbital_lock:
                                         self._last_orbital_state = {
-                                            "latitude": data.get("latitude", 0.0),
-                                            "longitude": data.get("longitude", 0.0),
-                                            "altitude": data.get("altitude", 400.0)
+                                            "latitude": odata.get("latitude", 0.0),
+                                            "longitude": odata.get("longitude", 0.0),
+                                            "altitude": odata.get("altitude", 400.0)
                                         }
                                 elif topic_str == "orbital_propagator":
                                     # Orbital propagator publishes orbital_state to this topic
-                                    data = msg.get("data", {})
+                                    odata = msg.get("data", {})
                                     with self._orbital_lock:
                                         self._last_orbital_state = {
-                                            "latitude": data.get("latitude", 0.0),
-                                            "longitude": data.get("longitude", 0.0),
-                                            "altitude": data.get("altitude", 400.0)
+                                            "latitude": odata.get("latitude", 0.0),
+                                            "longitude": odata.get("longitude", 0.0),
+                                            "altitude": odata.get("altitude", 400.0)
                                         }
                                 elif topic_str == "command_responses":
                                     response = msg.get("data", "")
@@ -196,12 +204,40 @@ class TelemetryServer:
                                     self._process_broker_telemetry(msg.get("data", {}))
                             except:
                                 pass
+                    else:
+                        # recv returned empty — broker closed the connection
+                        logger.warning("Broker connection closed (empty recv)")
+                        self._broker_connected = False
+                        break
+
+                    # Send periodic heartbeat so the broker never considers us stale
+                    now = time.monotonic()
+                    if now - _last_hb >= _hb_interval:
+                        try:
+                            hb = {"type": "HEARTBEAT"}
+                            self._broker_socket.send(json.dumps(hb).encode() + b"\n")
+                            _last_hb = now
+                        except Exception:
+                            pass
                 else:
-                    time.sleep(0.5)
+                    # Not connected — wait before retrying
+                    time.sleep(2.0)
             except socket.timeout:
-                pass
+                # Still send heartbeat on timeout (no data arrived this cycle)
+                if self._broker_connected and self._broker_socket:
+                    now = time.monotonic()
+                    if now - _last_hb >= _hb_interval:
+                        try:
+                            hb = {"type": "HEARTBEAT"}
+                            self._broker_socket.send(json.dumps(hb).encode() + b"\n")
+                            _last_hb = now
+                        except Exception:
+                            self._broker_connected = False
+                            break
             except Exception:
-                pass
+                logger.warning("Broker connection lost (recv error)")
+                self._broker_connected = False
+                break
             time.sleep(0.01)
 
     def _process_broker_telemetry(self, data: dict) -> None:
