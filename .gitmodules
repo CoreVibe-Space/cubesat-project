@@ -1,0 +1,4 @@
+[submodule "flight-software/cubesat-obc"]
+	path = flight-software/cubesat-obc
+	url = https://github.com/LucasMed/cubesat-obc.git
+	branch = dev
