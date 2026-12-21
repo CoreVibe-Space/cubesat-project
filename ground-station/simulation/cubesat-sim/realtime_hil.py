@@ -27,6 +27,12 @@ import serial
 import socket
 from dataclasses import dataclass, field
 
+# Add cubesat-hil path for gps_hybrid import
+_HIL_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "hil", "cubesat-hil")
+if os.path.isdir(_HIL_PATH) and _HIL_PATH not in sys.path:
+    sys.path.insert(0, _HIL_PATH)
+from gps_hybrid import GpsHybrid
+
 
 class FusionMode(Enum):
     """Fusion mode for combining real data with simulation."""
@@ -816,6 +822,12 @@ class MockSatelliteLink(SatelliteLinkBase):
         data.received = True
         # Simulated solar current (150-300 mA, varies with orbit phase)
         data.solar_current = int(150 + 100 * abs(np.sin(self._t * 0.2)))
+        # Simulated GPS oscillating around Buenos Aires
+        data.gps_lat = -34.6 + 0.1 * np.sin(self._t * 0.05)
+        data.gps_lon = -58.4 + 0.1 * np.cos(self._t * 0.05)
+        data.gps_alt = 400_000.0
+        data.gps_valid = True
+        data.gps_satellites = 8
         return data
 
     def send_command(self, command: str) -> bool:

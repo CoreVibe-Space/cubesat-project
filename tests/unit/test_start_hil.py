@@ -199,6 +199,70 @@ class TestSignalHandler:
         start_hil.processes.clear()
 
 
+class TestServerPortCommands:
+    """Test that dashboard server port is passed to SERVER and BRIDGE."""
+
+    @staticmethod
+    def _find_cmd(commands, name):
+        return next(c["cmd"] for c in commands if c["name"] == name)
+
+    def test_default_server_port_constant(self):
+        assert start_hil.DEFAULT_SERVER_PORT == 5000
+
+    def test_server_receives_port_flag(self):
+        commands = start_hil.get_commands("/dev/null", use_server_port=5123)
+        cmd = self._find_cmd(commands, "SERVER")
+        assert "--port" in cmd
+        assert cmd[cmd.index("--port") + 1] == "5123"
+
+    def test_bridge_receives_dashboard_url(self):
+        commands = start_hil.get_commands("/dev/null", use_server_port=5123)
+        cmd = self._find_cmd(commands, "BRIDGE")
+        assert "--dashboard" in cmd
+        assert cmd[cmd.index("--dashboard") + 1] == "http://localhost:5123"
+
+    def test_default_port_used_when_not_specified(self):
+        commands = start_hil.get_commands("/dev/null")
+        server_cmd = self._find_cmd(commands, "SERVER")
+        bridge_cmd = self._find_cmd(commands, "BRIDGE")
+        assert server_cmd[server_cmd.index("--port") + 1] == "5000"
+        assert bridge_cmd[bridge_cmd.index("--dashboard") + 1] == "http://localhost:5000"
+
+
+class TestPortDetection:
+    """Test that port detection sees listeners bound on wildcard addresses."""
+
+    def test_busy_port_bound_on_all_interfaces_not_free(self):
+        import socket
+        import threading
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("0.0.0.0", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+
+        def accept_once():
+            try:
+                conn, _ = listener.accept()
+                conn.close()
+            except OSError:
+                pass
+
+        t = threading.Thread(target=accept_once, daemon=True)
+        t.start()
+        try:
+            assert start_hil.is_port_free("127.0.0.1", port) is False
+        finally:
+            listener.close()
+
+    def test_unused_port_is_free(self):
+        import socket
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        assert start_hil.is_port_free("127.0.0.1", port) is True
+
+
 # --- helpers ---
 
 class mock_process:

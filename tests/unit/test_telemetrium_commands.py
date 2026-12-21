@@ -70,3 +70,32 @@ class TestSendCommand:
         sent_data = server._broker_socket.send.call_args[0][0]
         msg = json.loads(sent_data.decode())
         assert msg["data"] == ""
+
+
+class TestParseArgs:
+    """Tests for telemetrium_server CLI argument parsing."""
+
+    def test_default_port_is_5000(self):
+        from telemetrium_server import parse_args
+        args = parse_args([])
+        assert args.port == 5000
+
+    def test_custom_port(self):
+        from telemetrium_server import parse_args
+        args = parse_args(["--port", "5123"])
+        assert args.port == 5123
+
+
+class TestFastGetfqdn:
+    """Tests for the non-blocking socket.getfqdn replacement."""
+
+    def test_local_hosts_map_to_localhost(self):
+        from telemetrium_server import fast_getfqdn
+        assert fast_getfqdn("") == "localhost"
+        assert fast_getfqdn("0.0.0.0") == "localhost"
+        assert fast_getfqdn("127.0.0.1") == "localhost"
+        assert fast_getfqdn("::") == "localhost"
+
+    def test_other_hostnames_are_preserved(self):
+        from telemetrium_server import fast_getfqdn
+        assert fast_getfqdn("myhost.local") == "myhost.local"

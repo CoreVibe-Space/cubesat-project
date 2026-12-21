@@ -16,6 +16,7 @@ from datetime import datetime
 # Default Configuration
 DEFAULT_PORT = "/dev/cu.usbserial-1120"
 DEFAULT_LOG_DIR = "logs"
+DEFAULT_SERVER_PORT = 5000
 DEFAULT_VIEWER3D_PORT = 8050
 processes = []
 log_files = []
@@ -47,7 +48,7 @@ def open_log_file(log_dir: str, service_name: str) -> object:
         return None, None
 
 
-def get_commands(port, use_orbital=False, use_viewer3d=False, use_viewer3d_port=DEFAULT_VIEWER3D_PORT, use_hil_mock=False):
+def get_commands(port, use_orbital=False, use_viewer3d=False, use_viewer3d_port=DEFAULT_VIEWER3D_PORT, use_hil_mock=False, use_server_port=DEFAULT_SERVER_PORT):
     commands = [
         {
             "name": "BROKER",
@@ -56,12 +57,22 @@ def get_commands(port, use_orbital=False, use_viewer3d=False, use_viewer3d_port=
         },
         {
             "name": "SERVER",
-            "cmd": [sys.executable, "ground-station/hil/cubesat-hil/telemetrium_server.py"],
+            "cmd": [
+                sys.executable,
+                "ground-station/hil/cubesat-hil/telemetrium_server.py",
+                "--port",
+                str(use_server_port),
+            ],
             "wait": 2
         },
         {
             "name": "BRIDGE",
-            "cmd": [sys.executable, "ground-station/microservices/telemetry_bridge.py"],
+            "cmd": [
+                sys.executable,
+                "ground-station/microservices/telemetry_bridge.py",
+                "--dashboard",
+                f"http://localhost:{use_server_port}",
+            ],
             "wait": 1
         },
     ]
@@ -124,9 +135,16 @@ signal.signal(signal.SIGINT, signal_handler)
 
 def is_port_free(host: str, port: int) -> bool:
     """Return True if the TCP port is available on the given host."""
+    # Probe with connect first: a listener bound on 0.0.0.0 (e.g. macOS AirPlay
+    # Receiver on port 5000) is not always detected by a bind probe on 127.0.0.1
+    # when SO_REUSEADDR is set.
+    probe_host = "127.0.0.1" if host in ("0.0.0.0", "") else host
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.2)
+        if probe.connect_ex((probe_host, port)) == 0:
+            return False
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((host, port))
             return True
         except OSError:
@@ -150,6 +168,8 @@ def main():
     parser.add_argument("--viewer3d", action="store_true", help="Start 3D visualizer (PyVista)")
     parser.add_argument("--viewer3d-port", type=int, default=DEFAULT_VIEWER3D_PORT,
                         help=f"Port for the 3D viewer (default: {DEFAULT_VIEWER3D_PORT})")
+    parser.add_argument("--server-port", type=int, default=DEFAULT_SERVER_PORT,
+                        help=f"Port for the telemetry dashboard server (default: {DEFAULT_SERVER_PORT}; next free port is used if busy)")
     parser.add_argument("--hil-mock", action="store_true", help="Start realtime_hil in mock mode (no serial required)")
     parser.add_argument("--log-dir", default=DEFAULT_LOG_DIR,
                         help=f"Directory for per-service log files (default: {DEFAULT_LOG_DIR})")
@@ -159,6 +179,7 @@ def main():
     ensure_log_dir(log_dir)
 
     viewer3d_port = find_free_port(args.viewer3d_port) if args.viewer3d else args.viewer3d_port
+    server_port = find_free_port(args.server_port)
 
     print("\033[94m" + "="*50)
     print("🚀 Starting CubeSat HIL Environment")
@@ -167,9 +188,12 @@ def main():
         use_orbital=args.orbital,
         use_viewer3d=args.viewer3d,
         use_viewer3d_port=viewer3d_port,
-        use_hil_mock=args.hil_mock
+        use_hil_mock=args.hil_mock,
+        use_server_port=server_port
     )
     print(f"   📁 Logs: {os.path.abspath(log_dir)}")
+    if server_port != args.server_port:
+        print(f"   ⚠️  Port {args.server_port} is busy, dashboard using port {server_port}")
     if args.orbital:
         print("   🛰️ GPS Fallback: Orbital Propagator ACTIVE")
     if args.viewer3d:
@@ -200,7 +224,7 @@ def main():
             
     print("\n\033[92m" + "="*50)
     print("✅ Environment is UP and RUNNING!")
-    print("Dashboard: http://localhost:5000")
+    print(f"Dashboard: http://localhost:{server_port}")
     if args.viewer3d:
         print(f"Viewer3D: http://localhost:{viewer3d_port}")
     print("Press Ctrl+C to stop all services.")

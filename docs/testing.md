@@ -233,7 +233,7 @@ pytest --lf
 
 **Impact**: Period was 60x too large (~93 hours instead of ~93 minutes).
 
-**Status**: Documented in tests, to be fixed.
+**Status**: ✅ **FIXED** — Kepler formula correctly returns seconds (~5544s for 400km). Verified by `test_orbital_period_regression_no_60x_multiplication` and `test_iss_orbit_period`.
 
 ### 2. Terminal UI Mode Tracking (terminal_ui.py:119)
 
@@ -249,7 +249,7 @@ pytest --lf
 
 **Impact**: Crashes at exactly 90° inclination.
 
-**Status**: Documented in tests.
+**Status**: ✅ **FIXED** — Both `SimulatedOrbit` (`cubesat_hil.py:85`) and `CircularOrbit` (`gps_hybrid.py:43`) clamp `lat_sin` to `[-1, 1]` with `max(-1.0, min(1.0, ...))` before passing to `math.asin()`.
 
 ---
 

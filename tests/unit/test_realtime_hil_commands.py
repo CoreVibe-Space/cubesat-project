@@ -86,6 +86,32 @@ class TestMockSatelliteLink:
         resp = link.get_responses()[0]
         assert "MOCK ECHO:" in resp
 
+    def test_mock_satellite_gps_populated(self, link):
+        """get_latest() returns GPS data around Buenos Aires."""
+        data = link.get_latest()
+        # GPS lat around -34.6° with small oscillation
+        assert abs(data.gps_lat - (-34.6)) < 0.2
+        # GPS lon around -58.4° with small oscillation
+        assert abs(data.gps_lon - (-58.4)) < 0.2
+        # Altitude should be 400km in meters
+        assert data.gps_alt == 400_000.0
+        # GPS should be valid
+        assert data.gps_valid is True
+        # Number of satellites in view
+        assert data.gps_satellites == 8
+
+    def test_mock_satellite_gps_changes_over_time(self, link):
+        """GPS values change over multiple get_latest() calls."""
+        data1 = link.get_latest()
+        data2 = link.get_latest()
+        data3 = link.get_latest()
+        # Position should change over time (orbital motion)
+        values = [data1.gps_lat, data2.gps_lat, data3.gps_lat]
+        assert len(set(values)) > 1, "GPS latitude should change over time"
+        # All values should be near Buenos Aires
+        for v in values:
+            assert abs(v - (-34.6)) < 0.2
+
 
 # ============================================================================ #
 #  BrokerClient.get_command() tests                                             #
