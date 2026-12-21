@@ -13,11 +13,13 @@ This module provides:
 
 Usage:
     python telemetrium_server.py  # Run server on port 5000
+    python telemetrium_server.py --port 5001  # Run server on a custom port
 
 Dependencies:
     flask>=2.0
     flask-socketio>=5.0 (optional for WebSocket)
 """
+import argparse
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -817,9 +819,38 @@ def _register_routes(app: Any) -> None:
                 _socketio.emit('telemetry_batch', telemetry)
 
 
-def main():
+DEFAULT_PORT = 5000
+
+
+def parse_args(argv=None):
+    """Parse CLI arguments for the telemetry server."""
+    parser = argparse.ArgumentParser(description="CubeSat Telemetry Dashboard Server")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"Port to listen on (default: {DEFAULT_PORT})",
+    )
+    return parser.parse_args(argv)
+
+
+def fast_getfqdn(host: str = "") -> str:
+    """Return a hostname without a reverse DNS lookup.
+
+    Werkzeug's HTTP server calls socket.getfqdn() while binding, which can
+    block server startup for a long time on networks with slow reverse DNS
+    for addresses such as 0.0.0.0 (observed on macOS).
+    """
+    return "localhost" if host in ("", "0.0.0.0", "127.0.0.1", "::") else host
+
+
+def main(argv=None):
     """Run the telemetry server."""
-    logger.info("Starting Telemetry Server on http://0.0.0.0:5000")
+    args = parse_args(argv)
+    port = args.port
+    # Avoid a blocking reverse DNS lookup during Werkzeug server bind.
+    socket.getfqdn = fast_getfqdn
+    logger.info(f"Starting Telemetry Server on http://0.0.0.0:{port}")
     app = create_app()
     
     import signal
@@ -835,11 +866,11 @@ def main():
     try:
         if _socketio and FLASK_SOCKETIO_AVAILABLE:
             # debug=False prevents Flask restart loop that loses telemetry data
-            _socketio.run(app, host='0.0.0.0', port=5000, debug=False, 
+            _socketio.run(app, host='0.0.0.0', port=port, debug=False, 
                          use_reloader=False, allow_unsafe_werkzeug=True)
         else:
             logger.warning("Running without WebSocket support")
-            app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
+            app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
     except KeyboardInterrupt:
         pass
 
