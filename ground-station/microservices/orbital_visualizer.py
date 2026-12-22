@@ -1,3 +1,5 @@
+# mypy: ignore-errors
+# Typing debt (optional GUI libs): tracked in docs/private/plan-remediacion-open-source.md (F2.7).
 """
 2D Orbital Visualizer for CubeSat HIL using Pyglet.
 Provides real-time visualization of the satellite orbit around Earth.

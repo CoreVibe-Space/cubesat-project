@@ -44,9 +44,9 @@ try:
     _HAS_SENSOR_EMULATOR = True
 except ImportError:
     _HAS_SENSOR_EMULATOR = False
-    SensorEmulator = None
-    IMUData = None
-    MagData = None
+    SensorEmulator = None  # type: ignore[assignment,misc]
+    IMUData = None  # type: ignore[assignment,misc]
+    MagData = None  # type: ignore[assignment,misc]
 
 # --------------------------------------------------------------------------- #
 #  Simulation configuration                                                     #
@@ -286,8 +286,8 @@ class HILSimulator:
                 self.sensor_emulator.start()
                 self.include_sensor_data_in_log = True
                 print(f"[SIM] Sensor emulator enabled (IGRF={use_igrf}, noise={add_sensor_noise})")
-            except Exception as e:
-                print(f"[SIM] Warning: Failed to start sensor emulator: {e}")
+            except Exception as exc:
+                print(f"[SIM] Warning: Failed to start sensor emulator: {exc}")
                 self.enable_sensors = False
         elif enable_sensors and not _HAS_SENSOR_EMULATOR:
             print("[SIM] Warning: sensor_emulator.py not available, running without sensors")

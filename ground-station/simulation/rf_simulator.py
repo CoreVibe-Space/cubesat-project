@@ -71,7 +71,7 @@ class AX25Encoder:
         crc = self.crc(frame[1:])
         frame.extend(struct.pack(">H", crc))
 
-        stuffed = self._bit_stuff(frame)
+        stuffed = self._bit_stuff(bytes(frame))
         return bytes([self.AX25_FLAG]) + stuffed + bytes([self.AX25_FLAG])
 
     def decode(self, frame: bytes) -> Optional[Packet]:
@@ -124,7 +124,7 @@ class RFReceiver:
     def __init__(self, noise_floor: float = -120.0):
         self.noise_floor = noise_floor
         self.encoder = AX25Encoder()
-        self.received_packets = []
+        self.received_packets: list = []
 
     def receive(self, frame: bytes, snr: float = 20.0) -> Optional[Packet]:
         """Recibe trama e introduce errores según SNR."""
@@ -183,8 +183,8 @@ class DirewolfInterface:
         self.device = device
 
     def transmit(self, payload: bytes) -> bool:
-        """Transmite usando direwolf."""
-        pass
+        """Transmite usando direwolf (not implemented)."""
+        return False
 
     def receive(self) -> Optional[bytes]:
         """Recibe usando direwolf."""

@@ -6,7 +6,7 @@ import serial
 import serial.tools.list_ports
 import threading
 import time
-from typing import List, Optional
+from typing import List, Optional, Union
 
 from protocol import TelemetryPacket as TextTelemetryPacket, CommandBuilder, CmdId, FlightMode
 from protocol_binary import (
@@ -32,7 +32,9 @@ class ConnectionState:
 
 
 class PicoComm:
-    def __init__(self, port: str = None, baudrate: int = 115200, use_binary_protocol: bool = False):
+    def __init__(
+        self, port: Optional[str] = None, baudrate: int = 115200, use_binary_protocol: bool = False
+    ):
         self.port = port
         self.baudrate = baudrate
         self.use_binary_protocol = use_binary_protocol
@@ -42,7 +44,7 @@ class PicoComm:
         self._read_thread: Optional[threading.Thread] = None
         self._running = False
         self._buffer = b""
-        self._last_packet: Optional[TextTelemetryPacket] = None
+        self._last_packet: Optional[Union[TextTelemetryPacket, BinaryTelemetryPacket]] = None
         self._reconnect_thread: Optional[threading.Thread] = None
         self._reconnect_event = threading.Event()
 
@@ -278,12 +280,17 @@ class PicoComm:
 
     @property
     def is_connected(self) -> bool:
-        return self._state == ConnectionState.CONNECTED and self._serial and self._serial.is_open
+        return bool(
+            self._state == ConnectionState.CONNECTED
+            and self._serial is not None
+            and self._serial.is_open
+        )
 
     def send_command(self, cmd: bytes) -> bool:
         if not self.is_connected:
             logger.error("Cannot send command: not connected")
             return False
+        assert self._serial is not None
         try:
             self._serial.write(cmd)
             self._serial.flush()
@@ -301,6 +308,7 @@ class PicoComm:
         if not self.is_connected:
             logger.error("Cannot send command: not connected")
             return False
+        assert self._serial is not None
 
         try:
             cmd = CommandPacket(cmd_id=cmd_id, param=param, data=data)
@@ -396,5 +404,5 @@ class PicoComm:
             return None
 
     @property
-    def last_packet(self) -> Optional[TextTelemetryPacket]:
+    def last_packet(self) -> Optional[Union[TextTelemetryPacket, BinaryTelemetryPacket]]:
         return self._last_packet
