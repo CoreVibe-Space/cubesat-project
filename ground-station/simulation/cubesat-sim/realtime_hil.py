@@ -931,6 +931,15 @@ def main():
 
     sat_link.start()
 
+    # Unified GPS source: real GPS in ground-station mode, simulated fallback
+    gps_hybrid = GpsHybrid(
+        use_real=args.gs,
+        orbit_alt_km=400.0,
+        orbit_inc_deg=97.0,
+        initial_lat=-34.6,
+        initial_lon=-58.4,
+    )
+
     # Setup broker publisher
     publisher = None
     if args.publish:
@@ -983,6 +992,15 @@ def main():
         while True:
             real_data = sat_link.get_latest()
 
+            if args.gs and real_data and real_data.gps_valid:
+                gps_hybrid.update_real(
+                    lat=real_data.gps_lat,
+                    lon=real_data.gps_lon,
+                    alt_m=real_data.gps_alt,
+                    utc_time=real_data.timestamp_ms,
+                    valid=True,
+                )
+
             # Process real data based on fusion mode
             if real_data and real_data.received and real_data.imu_valid:
                 real_euler_deg = real_data.attitude_rad * 180 / np.pi
@@ -1013,9 +1031,8 @@ def main():
 
             # Publish to broker
             if publisher and has_real:
-                # GPS is handled by the orbital propagator microservice
-                # (launched with --orbital). We do NOT publish GPS from here
-                # to avoid TWO sources overwriting each other's orbital data.
+                # Get GPS position from GpsHybrid (real data or simulated fallback)
+                gps_pos = gps_hybrid.get_position(t)
 
                 # Fallback solar current if OBC doesn't provide it (mock between 150-250 mA)
                 solar_mA = real_data.solar_current
@@ -1049,7 +1066,15 @@ def main():
                 }
                 obc_state_str = OBC_MODE_MAP.get(real_data.mode, "UNKNOWN")
 
-                publisher.publish(real_data, sim_euler_deg, t, obc_state_str, solar_mA=solar_mA)
+                publisher.publish(
+                    real_data,
+                    sim_euler_deg,
+                    t,
+                    obc_state_str,
+                    gps_lat=gps_pos.lat,
+                    gps_lon=gps_pos.lon,
+                    solar_mA=solar_mA,
+                )
 
             # Check for commands from dashboard
             if publisher:

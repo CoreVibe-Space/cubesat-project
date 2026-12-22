@@ -67,6 +67,10 @@ class TelemetryPacket:
     error_count: int
     command_count: int
     packet_id: int
+    gps_lat: float = 0.0
+    gps_lon: float = 0.0
+    gps_alt: float = 0.0
+    gps_valid: bool = False
 
 
 class OBCSimulator:
@@ -515,6 +519,12 @@ class OBCSimulator:
             command_count=self._command_counter,
             packet_id=self._packet_counter,
         )
+
+        orb = self._orbital_state or {}
+        telemetry.gps_lat = orb.get("latitude", 0.0)
+        telemetry.gps_lon = orb.get("longitude", 0.0)
+        telemetry.gps_alt = orb.get("altitude", 0.0)
+        telemetry.gps_valid = bool(orb)
 
         message = {
             "type": MessageType.PUBLISH.value,

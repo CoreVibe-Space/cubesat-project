@@ -249,7 +249,7 @@ pytest --lf
 
 **Impact**: Crashes at exactly 90° inclination.
 
-**Status**: ✅ **FIXED** — Both `SimulatedOrbit` (`cubesat_hil.py:85`) and `CircularOrbit` (`gps_hybrid.py:43`) clamp `lat_sin` to `[-1, 1]` with `max(-1.0, min(1.0, ...))` before passing to `math.asin()`.
+**Status**: ✅ **FIXED** — `CircularOrbit` (`gps_hybrid.py:43`) clamps `lat_sin` to `[-1, 1]` with `max(-1.0, min(1.0, ...))` before passing to `math.asin()`. The duplicate `SimulatedOrbit` class in `cubesat_hil.py` was removed; `GpsHybrid` is the single orbit source.
 
 ---
 
