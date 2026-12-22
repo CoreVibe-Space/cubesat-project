@@ -156,25 +156,31 @@ class TestMagDataProperties:
     @given(euler_angles, euler_angles)
     @settings(max_examples=100)
     def test_mag_field_changes_with_attitude(self, euler1, euler2):
-        """Mag field in body frame should change with attitude."""
+        """Body-frame field must be the geodesic field rotated by the attitude change.
+
+        A rotation about the magnetic field axis leaves the body-frame components
+        unchanged (e.g. yaw rotation when the field is nearly vertical), so we
+        check rotation covariance instead of requiring every attitude pair to
+        produce a different vector.
+        """
         assume(not np.allclose(euler1, euler2, atol=0.1))
 
         emulator = SensorEmulator(use_igrf=False, add_noise=False)
 
-        # Read at first attitude
         emulator.set_attitude(np.array(euler1))
         mag1 = emulator.read_mag()
 
-        # Read at second attitude
         emulator.set_attitude(np.array(euler2))
         mag2 = emulator.read_mag()
 
-        # Should be different
-        assert (
-            abs(mag1.mx - mag2.mx) > 0.01
-            or abs(mag1.my - mag2.my) > 0.01
-            or abs(mag1.mz - mag2.mz) > 0.01
-        )
+        r1 = emulator._euler_to_rotation_matrix(np.array(euler1))
+        r2 = emulator._euler_to_rotation_matrix(np.array(euler2))
+        b1 = np.array([mag1.mx, mag1.my, mag1.mz])
+        b2 = np.array([mag2.mx, mag2.my, mag2.mz])
+
+        # b2 = R2 @ B_ned and b1 = R1 @ B_ned  =>  b2 = R2 @ R1.T @ b1
+        # Small tolerance covers the tiny orbital drift between the two reads.
+        assert np.allclose(b2, r2 @ r1.T @ b1, atol=0.1)
 
     @given(euler_angles)
     @settings(max_examples=100)

@@ -284,7 +284,7 @@ class BrokerPublisher:
 
     def get_orbital_state(self) -> Optional[dict]:
         """Get latest orbital state from broker."""
-        if not self._connected:
+        if not self._connected or self._socket is None:
             return None
 
         try:
@@ -357,7 +357,7 @@ class GroundStationLink(SatelliteLinkBase):
         self._ser: Optional[serial.Serial] = None
         self._latest_data = RealtimeData()
         self._buffer = b""
-        self._responses = []
+        self._responses: list[str] = []
 
     def connect(self) -> bool:
         try:
@@ -765,8 +765,8 @@ class GroundStationLink(SatelliteLinkBase):
                 self._buffer += data
 
             while b"\n" in self._buffer:
-                line, self._buffer = self._buffer.split(b"\n", 1)
-                line = line.strip().decode("utf-8", errors="ignore")
+                raw_line, self._buffer = self._buffer.split(b"\n", 1)
+                line = raw_line.strip().decode("utf-8", errors="ignore")
 
                 if "Mode=" in line or "[JSON]" in line or "[telemetry]" in line or "[TLM]" in line:
                     parsed = self._parse_line(line)
@@ -988,7 +988,10 @@ def main():
                 real_euler_deg = real_data.attitude_rad * 180 / np.pi
                 real_rates_deg_s = real_data.rates_rad_s * 180 / np.pi
 
-                if not initialized and fusion_mode == FusionMode.INITIALIZATION:
+                if not initialized and fusion_mode in (
+                    FusionMode.INITIALIZATION,
+                    FusionMode.SYNC,
+                ):
                     sim_euler_deg = real_euler_deg.copy()
                     sim_rates_deg_s = real_rates_deg_s.copy()
                     initialized = True
@@ -997,8 +1000,8 @@ def main():
                         f"pitch={sim_euler_deg[1]:.2f}°, yaw={sim_euler_deg[2]:.2f}°"
                     )
 
-                elif fusion_mode == FusionMode.SYNC and initialized:
-                    if t - last_sync >= args.sync_interval_s:
+                if fusion_mode == FusionMode.SYNC and initialized:
+                    if t - last_sync >= args.sync_interval:
                         alpha = 0.5
                         sim_euler_deg = alpha * real_euler_deg + (1 - alpha) * sim_euler_deg
                         sim_rates_deg_s = alpha * real_rates_deg_s + (1 - alpha) * sim_rates_deg_s
