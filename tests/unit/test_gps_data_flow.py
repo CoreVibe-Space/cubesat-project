@@ -43,7 +43,7 @@ class _MockSocket:
 class _RecordingPublisher:
     """Fake BrokerPublisher that records publish() calls."""
 
-    instances = []
+    instances: list = []
 
     def __init__(self, host="127.0.0.1", port=5555):
         self.host = host
