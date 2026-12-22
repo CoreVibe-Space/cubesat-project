@@ -8,7 +8,7 @@ Unified flight software, hardware-in-the-loop (HIL) testing, and simulation fram
 cubesat-project/
 ├── flight-software/           # On-board computer (OBC) software
 │   ├── cubesat-obc/          # FreeRTOS-based flight software
-│   └── actuator-emulator/    # Actuator HIL emulator
+│   └── actuator-emulator/    # Planned (no code yet)
 ├── ground-station/            # Ground station software
 │   ├── hil/                  # Hardware-in-the-loop interface
 │   └── simulation/           # Orbit/attitude simulator
@@ -24,7 +24,7 @@ cubesat-project/
 ### Flight Software (`flight-software/`)
 
 - **cubesat-obc**: FreeRTOS-based on-board computer firmware for Raspberry Pi Pico 2W
-- **actuator-emulator**: HIL emulator for reaction wheels and magnetorquers
+- **actuator-emulator**: Planned HIL emulator for reaction wheels and magnetorquers (no code yet)
 
 ### Ground Station (`ground-station/`)
 

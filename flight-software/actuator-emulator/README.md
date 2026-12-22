@@ -1,22 +1,20 @@
 # CubeSat Actuator Emulator
 
-Hardware-in-the-loop emulator for CubeSat actuators (reaction wheels, magnetorquers).
+**Status: planned / no code yet.**
 
-## Structure
+This directory is reserved for a future hardware-in-the-loop emulator for CubeSat actuators
+(reaction wheels and magnetorquers).
 
-```
-actuator-emulator/
-├── firmware/     # Microcontroller firmware (Pico W)
-├── hardware/     # PCB designs, schematics
-└── README.md     # This file
-```
+## Current state
 
-## Components
+- No firmware, hardware design files, or simulation code are implemented yet.
+- No `firmware/` or `hardware/` directories exist in the repository.
+- There is no setup or usage procedure to run at this time.
 
-- **Reaction Wheel**: PWM-controlled motor for attitude actuation
-- **Magnetorquer**: Magnetic torquer coils for detumbling
-- **Simulation**: Emulates actuator dynamics for HIL testing
+## Planned scope
 
-## Usage
+When implemented, the emulator is intended to provide:
 
-See firmware/README.md for microcontroller setup instructions.
+- Reaction wheel emulation (PWM-controlled motor dynamics)
+- Magnetorquer emulation (magnetic torquer coil dynamics)
+- Actuator dynamics for HIL integration with the ground-station tools
