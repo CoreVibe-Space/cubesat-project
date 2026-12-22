@@ -18,6 +18,7 @@ from typing import Optional
 @dataclass
 class GroundStationConfig:
     """Configuración de la estación terrena."""
+
     latitude: float  # grados
     longitude: float  # grados
     elevation: float  # metros sobre nivel del mar
@@ -55,6 +56,7 @@ class GroundStation:
 @dataclass
 class SatelliteConfig:
     """Configuración del satélite."""
+
     altitude: float  # km sobre superficie terrestre
     inclination: float  # grados
     eccentricity: float = 0.0
@@ -68,6 +70,7 @@ class SatelliteConfig:
 @dataclass
 class RFLinkConfig:
     """Configuración del enlace RF."""
+
     frequency: float  # Hz
     bandwidth: float = 12.5e3  # Hz
     data_rate: float = 1200  # bps

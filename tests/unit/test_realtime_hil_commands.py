@@ -2,16 +2,22 @@
 
 Tests MockSatelliteLink command send/receive cycle and BrokerClient.get_command().
 """
+
 import sys
 import os
 import json
 from unittest.mock import MagicMock, patch
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "simulation", "cubesat-sim"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "hil", "cubesat-hil"))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(__file__), "..", "..", "ground-station", "simulation", "cubesat-sim"
+    ),
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "hil", "cubesat-hil")
+)
 
 
 # ============================================================================ #
@@ -25,6 +31,7 @@ class TestMockSatelliteLink:
     @pytest.fixture
     def link(self):
         from realtime_hil import MockSatelliteLink
+
         return MockSatelliteLink()
 
     def test_send_command_returns_true(self, link):
@@ -124,6 +131,7 @@ class TestBrokerPublisherGetCommand:
     @pytest.fixture
     def broker(self):
         from realtime_hil import BrokerPublisher
+
         b = BrokerPublisher("localhost", 5555)
         # Set connected flag and provide a mock socket
         b._connected = True
@@ -212,6 +220,7 @@ class TestGroundStationLinkSendCommand:
     @pytest.fixture
     def link(self):
         from realtime_hil import GroundStationLink
+
         l = GroundStationLink("/dev/ttyUSB0")
         mock_ser = MagicMock()
         mock_ser.is_open = True

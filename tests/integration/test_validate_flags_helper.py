@@ -1,4 +1,5 @@
 """Tests for flags validation helper."""
+
 import sys
 import os
 

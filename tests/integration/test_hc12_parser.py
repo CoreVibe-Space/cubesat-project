@@ -7,6 +7,7 @@ These tests validate:
 4. Error handling with metrics tracking
 5. Battery SoC field (bat) parsing and defaults
 """
+
 import json
 import pytest
 import sys
@@ -27,33 +28,33 @@ class TestHC12TelemetryDataclass:
         """All 19 fields should be present in the dataclass."""
         fields = HC12Telemetry.__dataclass_fields__.keys()
         expected_fields = [
-            'timestamp',
-            'mission_phase',
-            'attitude_roll',
-            'attitude_pitch',
-            'attitude_yaw',
-            'temperature',
-            'humidity',
-            'lux',
-            'gps_lat',
-            'gps_lon',
-            'gps_alt',
-            'gps_valid',
-            'satellites',
-            'voltage',
-            'current',
-            'power',
-            'sun_sensor_x',
-            'sun_sensor_y',
-            'flags',
-            'crc8',
-            'solar_current',
-            'battery_soc',
+            "timestamp",
+            "mission_phase",
+            "attitude_roll",
+            "attitude_pitch",
+            "attitude_yaw",
+            "temperature",
+            "humidity",
+            "lux",
+            "gps_lat",
+            "gps_lon",
+            "gps_alt",
+            "gps_valid",
+            "satellites",
+            "voltage",
+            "current",
+            "power",
+            "sun_sensor_x",
+            "sun_sensor_y",
+            "flags",
+            "crc8",
+            "solar_current",
+            "battery_soc",
         ]
-        
+
         for field in expected_fields:
             assert field in fields, f"Missing field: {field}"
-        
+
         # Should have 22 public + 2 internal for CRC tracking
         assert len(fields) == 24
 
@@ -81,7 +82,7 @@ class TestHC12TelemetryDataclass:
             flags=0,
             crc8=0,
         )
-        
+
         assert t.power_total == 500
         assert t.is_valid is True
 
@@ -109,9 +110,9 @@ class TestHC12TelemetryDataclass:
             flags=0,
             crc8=0,
         )
-        
+
         assert t.is_valid is True
-        
+
         t2 = HC12Telemetry(
             timestamp=1000,
             mission_phase=2,
@@ -136,7 +137,7 @@ class TestHC12TelemetryDataclass:
             _computed_crc=0,
             _crc_matched=False,
         )
-        
+
         assert t2.is_valid is False
 
     def test_hc12_telemetry_default_values(self):
@@ -163,7 +164,7 @@ class TestHC12TelemetryDataclass:
             flags=0,
             crc8=0,
         )
-        
+
         assert t.temperature == 0.0
         assert t.humidity == 0.0
         assert t.gps_valid == 0
@@ -180,17 +181,28 @@ class TestCRC8Validation:
 
     def test_crc8_known_value(self):
         """Test CRC8 computation with a known payload."""
-        payload = {"ts": 1777141445, "m": 2, "a": [0.1, 0.2, 0.3], 
-                   "t": 25.5, "h": 60.0, "l": 50000.0,
-                   "g": [-34.9, -56.1, 150.0], "v": 1, "s": 8,
-                   "p": [3300, 200, 660], "sx": 0.8, "sy": 0.6, "f": 35}
-        
-        json_str = json.dumps(payload, separators=(',', ':'))
-        result = _crc8(json_str.encode('ascii'))
-        
+        payload = {
+            "ts": 1777141445,
+            "m": 2,
+            "a": [0.1, 0.2, 0.3],
+            "t": 25.5,
+            "h": 60.0,
+            "l": 50000.0,
+            "g": [-34.9, -56.1, 150.0],
+            "v": 1,
+            "s": 8,
+            "p": [3300, 200, 660],
+            "sx": 0.8,
+            "sy": 0.6,
+            "f": 35,
+        }
+
+        json_str = json.dumps(payload, separators=(",", ":"))
+        result = _crc8(json_str.encode("ascii"))
+
         assert isinstance(result, int)
         assert 0 <= result <= 255
-        result2 = _crc8(json_str.encode('ascii'))
+        result2 = _crc8(json_str.encode("ascii"))
         assert result == result2
 
     def test_crc8_empty_string(self):
@@ -204,14 +216,14 @@ class TestCRC8Validation:
         result2 = _crc8(b"123456789")
         assert result1 == result2
         assert 0 <= result1 <= 255
-        
+
         result3 = _crc8(b"987654321")
         assert result3 != result1
 
     def test_crc8_ascii_bytes_only(self):
         """CRC8 should work with ASCII bytes (telemetry is ASCII)."""
         payload = '{"ts":100,"m":0}'
-        result = _crc8(payload.encode('ascii'))
+        result = _crc8(payload.encode("ascii"))
         assert isinstance(result, int)
 
 
@@ -221,14 +233,26 @@ class TestBatterySocField:
     def test_battery_soc_defaults_to_zero(self):
         """battery_soc should default to 0 when bat field is absent."""
         t = HC12Telemetry(
-            timestamp=1000, mission_phase=0,
-            attitude_roll=0, attitude_pitch=0, attitude_yaw=0,
-            temperature=0, humidity=0, lux=0,
-            gps_lat=0, gps_lon=0, gps_alt=0,
-            gps_valid=0, satellites=0,
-            voltage=0, current=0, power=0,
-            sun_sensor_x=0, sun_sensor_y=0,
-            flags=0, crc8=0,
+            timestamp=1000,
+            mission_phase=0,
+            attitude_roll=0,
+            attitude_pitch=0,
+            attitude_yaw=0,
+            temperature=0,
+            humidity=0,
+            lux=0,
+            gps_lat=0,
+            gps_lon=0,
+            gps_alt=0,
+            gps_valid=0,
+            satellites=0,
+            voltage=0,
+            current=0,
+            power=0,
+            sun_sensor_x=0,
+            sun_sensor_y=0,
+            flags=0,
+            crc8=0,
             solar_current=0,
         )
         assert t.battery_soc == 0
@@ -236,14 +260,26 @@ class TestBatterySocField:
     def test_battery_soc_accepts_value(self):
         """battery_soc should accept a value."""
         t = HC12Telemetry(
-            timestamp=1000, mission_phase=0,
-            attitude_roll=0, attitude_pitch=0, attitude_yaw=0,
-            temperature=0, humidity=0, lux=0,
-            gps_lat=0, gps_lon=0, gps_alt=0,
-            gps_valid=0, satellites=0,
-            voltage=0, current=0, power=0,
-            sun_sensor_x=0, sun_sensor_y=0,
-            flags=0, crc8=0,
+            timestamp=1000,
+            mission_phase=0,
+            attitude_roll=0,
+            attitude_pitch=0,
+            attitude_yaw=0,
+            temperature=0,
+            humidity=0,
+            lux=0,
+            gps_lat=0,
+            gps_lon=0,
+            gps_alt=0,
+            gps_valid=0,
+            satellites=0,
+            voltage=0,
+            current=0,
+            power=0,
+            sun_sensor_x=0,
+            sun_sensor_y=0,
+            flags=0,
+            crc8=0,
             solar_current=0,
             battery_soc=85,
         )
@@ -252,27 +288,41 @@ class TestBatterySocField:
     def test_battery_soc_in_to_dict(self):
         """to_dict() should include battery_soc key."""
         t = HC12Telemetry(
-            timestamp=1000, mission_phase=0,
-            attitude_roll=0, attitude_pitch=0, attitude_yaw=0,
-            temperature=0, humidity=0, lux=0,
-            gps_lat=0, gps_lon=0, gps_alt=0,
-            gps_valid=0, satellites=0,
-            voltage=0, current=0, power=0,
-            sun_sensor_x=0, sun_sensor_y=0,
-            flags=0, crc8=0,
+            timestamp=1000,
+            mission_phase=0,
+            attitude_roll=0,
+            attitude_pitch=0,
+            attitude_yaw=0,
+            temperature=0,
+            humidity=0,
+            lux=0,
+            gps_lat=0,
+            gps_lon=0,
+            gps_alt=0,
+            gps_valid=0,
+            satellites=0,
+            voltage=0,
+            current=0,
+            power=0,
+            sun_sensor_x=0,
+            sun_sensor_y=0,
+            flags=0,
+            crc8=0,
             solar_current=0,
             battery_soc=85,
         )
         d = t.to_dict()
-        assert 'battery_soc' in d
-        assert d['battery_soc'] == 85
+        assert "battery_soc" in d
+        assert d["battery_soc"] == 85
 
     def test_parser_parses_bat_field(self):
         """Parser should extract bat field from JSON."""
         parser = HC12Parser()
-        packet = '[JSON]{"ts":100,"m":3,"a":[0,0,0],"t":25,"h":50,"l":0,' \
-                 '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,' \
-                 '"bat":85,"f":0,"c":"00"}'
+        packet = (
+            '[JSON]{"ts":100,"m":3,"a":[0,0,0],"t":25,"h":50,"l":0,'
+            '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,'
+            '"bat":85,"f":0,"c":"00"}'
+        )
         result = parser.parse(packet)
         assert result is not None
         assert result.battery_soc == 85
@@ -280,9 +330,11 @@ class TestBatterySocField:
     def test_parser_legacy_packet_no_bat(self):
         """Parser should default battery_soc to 0 when bat field absent."""
         parser = HC12Parser()
-        packet = '[JSON]{"ts":100,"m":3,"a":[0,0,0],"t":25,"h":50,"l":0,' \
-                 '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":185,' \
-                 '"f":0,"c":"00"}'
+        packet = (
+            '[JSON]{"ts":100,"m":3,"a":[0,0,0],"t":25,"h":50,"l":0,'
+            '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":185,'
+            '"f":0,"c":"00"}'
+        )
         result = parser.parse(packet)
         assert result is not None
         assert result.battery_soc == 0
@@ -292,17 +344,21 @@ class TestBatterySocField:
         parser = HC12Parser()
 
         # bat=0
-        p0 = '[JSON]{"ts":1,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,' \
-              '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,' \
-              '"bat":0,"f":0,"c":"00"}'
+        p0 = (
+            '[JSON]{"ts":1,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,'
+            '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,'
+            '"bat":0,"f":0,"c":"00"}'
+        )
         r0 = parser.parse(p0)
         assert r0 is not None
         assert r0.battery_soc == 0
 
         # bat=100
-        p100 = '[JSON]{"ts":2,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,' \
-                '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,' \
-                '"bat":100,"f":0,"c":"00"}'
+        p100 = (
+            '[JSON]{"ts":2,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,'
+            '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":0,'
+            '"bat":100,"f":0,"c":"00"}'
+        )
         r100 = parser.parse(p100)
         assert r100 is not None
         assert r100.battery_soc == 100
@@ -310,9 +366,11 @@ class TestBatterySocField:
     def test_parser_bat_and_sol_coexist(self):
         """bat and sol fields should coexist without conflict."""
         parser = HC12Parser()
-        packet = '[JSON]{"ts":1,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,' \
-                 '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":185,' \
-                 '"bat":75,"f":0,"c":"00"}'
+        packet = (
+            '[JSON]{"ts":1,"m":0,"a":[0,0,0],"t":0,"h":0,"l":0,'
+            '"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"sol":185,'
+            '"bat":75,"f":0,"c":"00"}'
+        )
         result = parser.parse(packet)
         assert result is not None
         assert result.battery_soc == 75
@@ -326,27 +384,38 @@ class TestHC12Parser:
         """Parser should strip [JSON] prefix from packet."""
         parser = HC12Parser()
         packet = '[JSON]{"ts":100,"m":0,"a":[0,0,0],"t":25,"h":50,"l":0,"g":[0,0,0],"v":0,"s":0,"p":[0,0,0],"sx":0,"sy":0,"f":0,"c":"00"}'
-        
+
         result = parser.parse(packet)
         assert result is not None
 
     def test_parser_valid_packet(self):
         """Parser should correctly parse a valid packet."""
         parser = HC12Parser()
-        
-        payload = {"ts": 1000, "m": 2, "a": [10.5, 5.0, 180.0], 
-                   "t": 25.5, "h": 60.0, "l": 50000.0,
-                   "g": [-34.9011, -56.1646, 150.0], "v": 1, "s": 8,
-                   "p": [3300, 200, 660], "sx": 0.8, "sy": 0.6, "f": 35}
-        
-        json_str = json.dumps(payload, separators=(',', ':'))
-        crc = _crc8(json_str.encode('ascii'))
-        payload['c'] = format(crc, '02x')
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
-        
+
+        payload = {
+            "ts": 1000,
+            "m": 2,
+            "a": [10.5, 5.0, 180.0],
+            "t": 25.5,
+            "h": 60.0,
+            "l": 50000.0,
+            "g": [-34.9011, -56.1646, 150.0],
+            "v": 1,
+            "s": 8,
+            "p": [3300, 200, 660],
+            "sx": 0.8,
+            "sy": 0.6,
+            "f": 35,
+        }
+
+        json_str = json.dumps(payload, separators=(",", ":"))
+        crc = _crc8(json_str.encode("ascii"))
+        payload["c"] = format(crc, "02x")
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
+
         result = parser.parse(packet)
-        
+
         assert result is not None
         assert result.timestamp == 1000
         assert result.mission_phase == 2
@@ -372,29 +441,53 @@ class TestHC12Parser:
     def test_parser_maps_to_hc12_telemetry(self):
         """parse() should return HC12Telemetry instance."""
         parser = HC12Parser()
-        
-        payload = {"ts": 500, "m": 1, "a": [0, 0, 0], 
-                   "t": 20.0, "h": 40.0, "l": 1000.0,
-                   "g": [0, 0, 0], "v": 0, "s": 0,
-                   "p": [3000, 100, 300], "sx": 0.0, "sy": 0.0, "f": 0, "c": "00"}
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
+
+        payload = {
+            "ts": 500,
+            "m": 1,
+            "a": [0, 0, 0],
+            "t": 20.0,
+            "h": 40.0,
+            "l": 1000.0,
+            "g": [0, 0, 0],
+            "v": 0,
+            "s": 0,
+            "p": [3000, 100, 300],
+            "sx": 0.0,
+            "sy": 0.0,
+            "f": 0,
+            "c": "00",
+        }
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
         result = parser.parse(packet)
-        
+
         assert isinstance(result, HC12Telemetry)
 
     def test_parser_computes_power_total(self):
         """Parser should compute power_total as sum of power values."""
         parser = HC12Parser()
-        
-        payload = {"ts": 100, "m": 0, "a": [0, 0, 0], 
-                   "t": 25, "h": 50, "l": 0,
-                   "g": [0, 0, 0], "v": 0, "s": 0,
-                   "p": [3300, 150, 495], "sx": 0, "sy": 0, "f": 0, "c": "00"}
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
+
+        payload = {
+            "ts": 100,
+            "m": 0,
+            "a": [0, 0, 0],
+            "t": 25,
+            "h": 50,
+            "l": 0,
+            "g": [0, 0, 0],
+            "v": 0,
+            "s": 0,
+            "p": [3300, 150, 495],
+            "sx": 0,
+            "sy": 0,
+            "f": 0,
+            "c": "00",
+        }
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
         result = parser.parse(packet)
-        
+
         assert result.power_total == 495
 
 
@@ -404,45 +497,57 @@ class TestParserErrorHandling:
     def test_parser_tracks_parse_errors(self):
         """Parser should track parse_errors counter."""
         parser = HC12Parser()
-        
-        parser.parse('[JSON]{invalid json}')
-        
+
+        parser.parse("[JSON]{invalid json}")
+
         assert parser.parse_errors == 1
-        
-        parser.parse('not a packet')
-        
+
+        parser.parse("not a packet")
+
         assert parser.parse_errors == 2
 
     def test_parser_tracks_crc_errors(self):
         """Parser should track crc_errors counter."""
         parser = HC12Parser()
-        
-        payload = {"ts": 100, "m": 0, "a": [0, 0, 0], 
-                   "t": 25, "h": 50, "l": 0,
-                   "g": [0, 0, 0], "v": 0, "s": 0,
-                   "p": [0, 0, 0], "sx": 0, "sy": 0, "f": 0, "c": "FF"}
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
+
+        payload = {
+            "ts": 100,
+            "m": 0,
+            "a": [0, 0, 0],
+            "t": 25,
+            "h": 50,
+            "l": 0,
+            "g": [0, 0, 0],
+            "v": 0,
+            "s": 0,
+            "p": [0, 0, 0],
+            "sx": 0,
+            "sy": 0,
+            "f": 0,
+            "c": "FF",
+        }
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
         result = parser.parse(packet)
-        
+
         assert result is None or result.is_valid is False
         assert parser.crc_errors >= 1
 
     def test_parser_missing_json_prefix_warning(self):
         """Parser should warn and return None for missing [JSON] prefix."""
         parser = HC12Parser()
-        
+
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
             result = parser.parse('{"ts":100}')
-            
+
             assert result is None
             assert len(w) >= 1
 
     def test_parser_invalid_json_returns_none(self):
         """Parser should return None for invalid JSON syntax (not raise)."""
         parser = HC12Parser()
-        
+
         result = parser.parse('[JSON]{"ts":}')
         assert result is None
         assert parser.parse_errors >= 1
@@ -450,26 +555,26 @@ class TestParserErrorHandling:
     def test_parser_handles_missing_optional_fields(self):
         """Parser should use defaults for missing optional fields."""
         parser = HC12Parser()
-        
+
         payload = {"ts": 100, "m": 0, "a": [0, 0, 0]}
-        json_str = json.dumps(payload, separators=(',', ':'))
-        crc = _crc8(json_str.encode('ascii'))
-        payload['c'] = format(crc, '02x')
-        
-        payload.setdefault('t', 0)
-        payload.setdefault('h', 0)
-        payload.setdefault('l', 0)
-        payload.setdefault('g', [0, 0, 0])
-        payload.setdefault('v', 0)
-        payload.setdefault('s', 0)
-        payload.setdefault('p', [0, 0, 0])
-        payload.setdefault('sx', 0)
-        payload.setdefault('sy', 0)
-        payload.setdefault('f', 0)
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
+        json_str = json.dumps(payload, separators=(",", ":"))
+        crc = _crc8(json_str.encode("ascii"))
+        payload["c"] = format(crc, "02x")
+
+        payload.setdefault("t", 0)
+        payload.setdefault("h", 0)
+        payload.setdefault("l", 0)
+        payload.setdefault("g", [0, 0, 0])
+        payload.setdefault("v", 0)
+        payload.setdefault("s", 0)
+        payload.setdefault("p", [0, 0, 0])
+        payload.setdefault("sx", 0)
+        payload.setdefault("sy", 0)
+        payload.setdefault("f", 0)
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
         result = parser.parse(packet)
-        
+
         assert result is not None
         assert result.temperature == 0
         assert result.humidity == 0
@@ -478,15 +583,27 @@ class TestParserErrorHandling:
     def test_parser_returns_none_on_crc_mismatch(self):
         """Parser should return None on CRC mismatch (not raise)."""
         parser = HC12Parser()
-        
-        payload = {"ts": 100, "m": 0, "a": [0, 0, 0], 
-                   "t": 25, "h": 50, "l": 0,
-                   "g": [0, 0, 0], "v": 0, "s": 0,
-                   "p": [0, 0, 0], "sx": 0, "sy": 0, "f": 0, "c": "00"}
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
+
+        payload = {
+            "ts": 100,
+            "m": 0,
+            "a": [0, 0, 0],
+            "t": 25,
+            "h": 50,
+            "l": 0,
+            "g": [0, 0, 0],
+            "v": 0,
+            "s": 0,
+            "p": [0, 0, 0],
+            "sx": 0,
+            "sy": 0,
+            "f": 0,
+            "c": "00",
+        }
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
         result = parser.parse(packet)
-        
+
         assert result is None or result.is_valid is False
 
 
@@ -496,7 +613,7 @@ class TestParserIntegration:
     def test_full_packet_processing(self):
         """Test complete packet: receive -> parse -> validate -> return."""
         parser = HC12Parser()
-        
+
         payload = {
             "ts": 1777141445,
             "m": 2,
@@ -512,21 +629,21 @@ class TestParserIntegration:
             "sy": 0.42,
             "f": 35,
         }
-        
-        json_str = json.dumps(payload, separators=(',', ':'))
-        crc = _crc8(json_str.encode('ascii'))
-        payload['c'] = format(crc, '02x')
-        
-        packet = '[JSON]' + json.dumps(payload, separators=(',', ':'))
-        
+
+        json_str = json.dumps(payload, separators=(",", ":"))
+        crc = _crc8(json_str.encode("ascii"))
+        payload["c"] = format(crc, "02x")
+
+        packet = "[JSON]" + json.dumps(payload, separators=(",", ":"))
+
         result = parser.parse(packet)
-        
+
         assert result is not None
         assert result.is_valid is True
         assert result.timestamp == 1777141445
         assert result.mission_phase == 2
         assert abs(result.attitude_roll - 45.5) < 0.01
         assert result.power_total == 1260
-        
+
         assert parser.parse_errors == 0
         assert parser.crc_errors == 0

@@ -32,11 +32,13 @@ __all__ = [
 
 HAS_DIREWOLF = False
 
+
 def check_direwolf():
     """Check if direwolf is available."""
     global HAS_DIREWOLF
     try:
         import direwolf
+
         HAS_DIREWOLF = True
         return True
     except ImportError:

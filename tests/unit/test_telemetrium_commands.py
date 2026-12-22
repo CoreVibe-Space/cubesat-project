@@ -2,19 +2,23 @@
 
 Tests send_command() with mocked broker socket.
 """
+
 import sys
 import os
 import json
 from unittest.mock import MagicMock
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "hil", "cubesat-hil"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "microservices"))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "hil", "cubesat-hil")
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "microservices")
+)
 
 # The telemetrium_server has optional Flask imports — suppress logging noise
 import logging
+
 logging.disable(logging.CRITICAL)
 
 
@@ -25,6 +29,7 @@ class TestSendCommand:
     def server(self):
         """Create a TelemetryServer with mocked broker socket."""
         from telemetrium_server import TelemetryServer
+
         srv = TelemetryServer()
         srv._broker_socket = MagicMock()
         srv._broker_connected = True
@@ -77,11 +82,13 @@ class TestParseArgs:
 
     def test_default_port_is_5000(self):
         from telemetrium_server import parse_args
+
         args = parse_args([])
         assert args.port == 5000
 
     def test_custom_port(self):
         from telemetrium_server import parse_args
+
         args = parse_args(["--port", "5123"])
         assert args.port == 5123
 
@@ -91,6 +98,7 @@ class TestFastGetfqdn:
 
     def test_local_hosts_map_to_localhost(self):
         from telemetrium_server import fast_getfqdn
+
         assert fast_getfqdn("") == "localhost"
         assert fast_getfqdn("0.0.0.0") == "localhost"
         assert fast_getfqdn("127.0.0.1") == "localhost"
@@ -98,4 +106,5 @@ class TestFastGetfqdn:
 
     def test_other_hostnames_are_preserved(self):
         from telemetrium_server import fast_getfqdn
+
         assert fast_getfqdn("myhost.local") == "myhost.local"

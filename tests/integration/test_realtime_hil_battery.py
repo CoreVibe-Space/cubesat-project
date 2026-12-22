@@ -6,16 +6,22 @@ Validates:
 3. BrokerPublisher.publish() includes battery_soc in payload
 4. Graceful degradation when power model is unavailable
 """
+
 import pytest
 import sys
 import os
 import json
 from unittest.mock import patch
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "simulation", "cubesat-sim"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "hil", "cubesat-hil"))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(__file__), "..", "..", "ground-station", "simulation", "cubesat-sim"
+    ),
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "hil", "cubesat-hil")
+)
 
 
 class TestPowerModelIntegration:
@@ -108,14 +114,19 @@ class TestBrokerPublishPayload:
         class MockSocket:
             def __init__(self):
                 self.sent = []
+
             def sendall(self, data):
                 self.sent.append(data)
+
             def settimeout(self, t):
                 pass
+
             def setblocking(self, b):
                 pass
+
             def close(self):
                 pass
+
             def recv(self, size):
                 raise BlockingIOError()
 
@@ -126,21 +137,33 @@ class TestBrokerPublishPayload:
             timestamp_ms=1000,
             attitude_rad=np.array([0.1, 0.2, 0.3]),
             rates_rad_s=np.array([0.01, 0.02, 0.03]),
-            temp=25.0, humidity=50.0, lux=10000,
-            voltage=3300, current=500, power=1650,
+            temp=25.0,
+            humidity=50.0,
+            lux=10000,
+            voltage=3300,
+            current=500,
+            power=1650,
             solar_current=185,
             battery_soc=0.85,
             mode=3,
             received=True,
             imu_valid=True,
             gps_valid=True,
-            gps_lat=-34.6, gps_lon=-58.4,
+            gps_lat=-34.6,
+            gps_lon=-58.4,
         )
         sim_euler = np.array([1.0, 2.0, 3.0])
 
-        publisher.publish(real_data, sim_euler, t=10.0, obc_state="NOMINAL",
-                          gps_lat=-34.6, gps_lon=-58.4, use_gps=True,
-                          solar_mA=185)
+        publisher.publish(
+            real_data,
+            sim_euler,
+            t=10.0,
+            obc_state="NOMINAL",
+            gps_lat=-34.6,
+            gps_lon=-58.4,
+            use_gps=True,
+            solar_mA=185,
+        )
 
         # Verify payload
         assert len(publisher._socket.sent) > 0
@@ -165,14 +188,19 @@ class TestBrokerPublishPayload:
         class MockSocket:
             def __init__(self):
                 self.sent = []
+
             def sendall(self, data):
                 self.sent.append(data)
+
             def settimeout(self, t):
                 pass
+
             def setblocking(self, b):
                 pass
+
             def close(self):
                 pass
+
             def recv(self, size):
                 raise BlockingIOError()
 
@@ -180,10 +208,16 @@ class TestBrokerPublishPayload:
 
         # Create RealtimeData with defaults (battery_soc=0.0)
         real_data = RealtimeData()
-        publisher.publish(real_data, np.array([0.0, 0.0, 0.0]),
-                          t=1.0, obc_state="NOMINAL",
-                          gps_lat=0.0, gps_lon=0.0, use_gps=False,
-                          solar_mA=0)
+        publisher.publish(
+            real_data,
+            np.array([0.0, 0.0, 0.0]),
+            t=1.0,
+            obc_state="NOMINAL",
+            gps_lat=0.0,
+            gps_lon=0.0,
+            use_gps=False,
+            solar_mA=0,
+        )
 
         assert len(publisher._socket.sent) > 0
         payload = json.loads(publisher._socket.sent[0].decode().strip())
@@ -214,11 +248,11 @@ class TestPowerModelDegradation:
         original_import = builtins.__import__
 
         def failing_import(name, *args, **kwargs):
-            if name == 'power_model':
+            if name == "power_model":
                 raise ImportError("Simulated power_model import failure")
             return original_import(name, *args, **kwargs)
 
-        with patch.object(builtins, '__import__', failing_import):
+        with patch.object(builtins, "__import__", failing_import):
             # This simulates the try/except block in realtime_hil main():
             # try:
             #     from power_model import OrbitalPower, EPS
@@ -239,14 +273,19 @@ class TestPowerModelDegradation:
         class MockSocket:
             def __init__(self):
                 self.sent = []
+
             def sendall(self, data):
                 self.sent.append(data)
+
             def settimeout(self, t):
                 pass
+
             def setblocking(self, b):
                 pass
+
             def close(self):
                 pass
+
             def recv(self, size):
                 raise BlockingIOError()
 
@@ -255,10 +294,16 @@ class TestPowerModelDegradation:
         # This simulates the main loop when _orbital_power is None:
         # battery_soc stays at default 0.0 and publish still works
         real_data = RealtimeData()  # battery_soc defaults to 0.0
-        publisher.publish(real_data, np.array([0.0, 0.0, 0.0]),
-                          t=1.0, obc_state="NOMINAL",
-                          gps_lat=0.0, gps_lon=0.0, use_gps=False,
-                          solar_mA=0)
+        publisher.publish(
+            real_data,
+            np.array([0.0, 0.0, 0.0]),
+            t=1.0,
+            obc_state="NOMINAL",
+            gps_lat=0.0,
+            gps_lon=0.0,
+            use_gps=False,
+            solar_mA=0,
+        )
 
         assert len(publisher._socket.sent) > 0
         payload = json.loads(publisher._socket.sent[0].decode().strip())
@@ -276,14 +321,19 @@ class TestPowerModelDegradation:
         class MockSocket:
             def __init__(self):
                 self.sent = []
+
             def sendall(self, data):
                 self.sent.append(data)
+
             def settimeout(self, t):
                 pass
+
             def setblocking(self, b):
                 pass
+
             def close(self):
                 pass
+
             def recv(self, size):
                 raise BlockingIOError()
 
@@ -293,7 +343,9 @@ class TestPowerModelDegradation:
         real_data = RealtimeData(
             attitude_rad=np.array([0.1, 0.2, 0.3]),
             rates_rad_s=np.array([0.01, 0.02, 0.03]),
-            temp=25.0, received=True, imu_valid=True,
+            temp=25.0,
+            received=True,
+            imu_valid=True,
         )
         _orbital_power = None  # Power model unavailable
 
@@ -305,9 +357,9 @@ class TestPowerModelDegradation:
         assert real_data.battery_soc == 0.0
 
         # Publishing should still work
-        publisher.publish(real_data, np.array([0.0, 0.0, 0.0]),
-                          t=5.0, obc_state="NOMINAL",
-                          solar_mA=0)
+        publisher.publish(
+            real_data, np.array([0.0, 0.0, 0.0]), t=5.0, obc_state="NOMINAL", solar_mA=0
+        )
 
         assert len(publisher._socket.sent) > 0
         payload = json.loads(publisher._socket.sent[0].decode().strip())

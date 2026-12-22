@@ -14,7 +14,7 @@ Usage:
     from sensor_emulator import SensorEmulator
     emulator = SensorEmulator()
     emulator.start()
-    
+
     # Read sensor data (called by OBC I2C driver)
     imu_data = emulator.read_imu()    # [ax, ay, az, gx, gy, gz]
     mag_data = emulator.read_mag()    # [mx, my, mz]
@@ -30,6 +30,7 @@ from datetime import datetime, UTC
 
 try:
     from ppigrf import igrf as get_igrf
+
     _HAS_IGRF = True
 except ImportError:
     _HAS_IGRF = False
@@ -51,6 +52,7 @@ MU_EARTH = 3.986e14  # m³/s²
 @dataclass
 class IMUData:
     """MPU6050 accelerometer and gyroscope data."""
+
     ax: float  # m/s²
     ay: float
     az: float
@@ -63,6 +65,7 @@ class IMUData:
 @dataclass
 class MagData:
     """Magnetometer data (body frame)."""
+
     mx: float  # µT
     my: float
     mz: float
@@ -72,6 +75,7 @@ class MagData:
 @dataclass
 class SensorState:
     """Complete sensor state for simulation."""
+
     imu: IMUData
     mag: MagData
     temp: float
@@ -104,7 +108,7 @@ class SensorNoise:
 
     @staticmethod
     def quantize(value: float, bits: int, range_val: float) -> float:
-        lsb = 2 * range_val / (2 ** bits)
+        lsb = 2 * range_val / (2**bits)
         return round(value / lsb) * lsb
 
 
@@ -124,7 +128,7 @@ class OrbitalPosition:
         alt_km: float = 400.0,
         inclination_deg: float = 97.0,
         raan_deg: float = 0.0,
-        use_igrf: bool = True
+        use_igrf: bool = True,
     ):
         self.alt_km = alt_km
         self.inc = np.radians(inclination_deg)
@@ -214,9 +218,7 @@ class SensorEmulator:
         orbit_inc_deg: float = 97.0,
     ):
         self.orbit = OrbitalPosition(
-            alt_km=orbit_alt_km,
-            inclination_deg=orbit_inc_deg,
-            use_igrf=use_igrf
+            alt_km=orbit_alt_km, inclination_deg=orbit_inc_deg, use_igrf=use_igrf
         )
         self.add_noise = add_noise
 
@@ -291,9 +293,7 @@ class SensorEmulator:
             gx, gy, gz = rates
 
         return IMUData(
-            ax=ax, ay=ay, az=az,
-            gx=gx, gy=gy, gz=gz,
-            timestamp_us=int(time.time() * 1e6)
+            ax=ax, ay=ay, az=az, gx=gx, gy=gy, gz=gz, timestamp_us=int(time.time() * 1e6)
         )
 
     def read_mag(self) -> MagData:
@@ -325,10 +325,7 @@ class SensorEmulator:
         else:
             mx, my, mz = B_body_ut
 
-        return MagData(
-            mx=mx, my=my, mz=mz,
-            timestamp_us=int(time.time() * 1e6)
-        )
+        return MagData(mx=mx, my=my, mz=mz, timestamp_us=int(time.time() * 1e6))
 
     def read_temp(self) -> float:
         """Read temperature sensor (TMP102 emulation)."""
@@ -360,21 +357,9 @@ class SensorEmulator:
         """Compute rotation matrix from Euler angles (ZYX convention)."""
         r, p, y = euler
 
-        Rx = np.array([
-            [1, 0, 0],
-            [0, np.cos(r), np.sin(r)],
-            [0, -np.sin(r), np.cos(r)]
-        ])
-        Ry = np.array([
-            [np.cos(p), 0, -np.sin(p)],
-            [0, 1, 0],
-            [np.sin(p), 0, np.cos(p)]
-        ])
-        Rz = np.array([
-            [np.cos(y), np.sin(y), 0],
-            [-np.sin(y), np.cos(y), 0],
-            [0, 0, 1]
-        ])
+        Rx = np.array([[1, 0, 0], [0, np.cos(r), np.sin(r)], [0, -np.sin(r), np.cos(r)]])
+        Ry = np.array([[np.cos(p), 0, -np.sin(p)], [0, 1, 0], [np.sin(p), 0, np.cos(p)]])
+        Rz = np.array([[np.cos(y), np.sin(y), 0], [-np.sin(y), np.cos(y), 0], [0, 0, 1]])
 
         return Rx @ Ry @ Rz
 

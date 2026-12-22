@@ -12,27 +12,27 @@ from hypothesis import given, strategies as st, settings, assume
 import sys
 import os
 
-SIM_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 
-                        'ground-station', 'simulation', 'cubesat-sim')
+SIM_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "ground-station",
+    "simulation",
+    "cubesat-sim",
+)
 sys.path.insert(0, SIM_PATH)
 
-from sensor_emulator import (
-    SensorEmulator, SensorNoise, OrbitalPosition,
-    IMUData, MagData
-)
-
+from sensor_emulator import SensorEmulator, SensorNoise, OrbitalPosition, IMUData, MagData
 
 # Strategies for generating valid inputs
 euler_angles = st.tuples(
     st.floats(min_value=-np.pi, max_value=np.pi, allow_nan=False),
-    st.floats(min_value=-np.pi/2, max_value=np.pi/2, allow_nan=False),  # Pitch limited
-    st.floats(min_value=-np.pi, max_value=np.pi, allow_nan=False)
+    st.floats(min_value=-np.pi / 2, max_value=np.pi / 2, allow_nan=False),  # Pitch limited
+    st.floats(min_value=-np.pi, max_value=np.pi, allow_nan=False),
 )
 
 angular_rates = st.tuples(
     st.floats(min_value=-5.0, max_value=5.0, allow_nan=False),
     st.floats(min_value=-5.0, max_value=5.0, allow_nan=False),
-    st.floats(min_value=-5.0, max_value=5.0, allow_nan=False)
+    st.floats(min_value=-5.0, max_value=5.0, allow_nan=False),
 )
 
 times = st.floats(min_value=0.0, max_value=10000.0, allow_nan=False, allow_infinity=False)
@@ -48,9 +48,9 @@ class TestSensorNoiseProperties:
         """Adding Gaussian noise should preserve the mean value over many samples."""
         # Generate many samples
         samples = [SensorNoise.add_gaussian(value, std) for _ in range(1000)]
-        
+
         mean = np.mean(samples)
-        
+
         # Mean should be close to original value (within 3 sigma/sqrt(n))
         tolerance = 3 * std / np.sqrt(1000)
         assert abs(mean - value) < tolerance
@@ -60,27 +60,29 @@ class TestSensorNoiseProperties:
     def test_add_gaussian_std_close_to_expected(self, value, std):
         """Standard deviation should be close to expected."""
         samples = [SensorNoise.add_gaussian(value, std) for _ in range(1000)]
-        
+
         actual_std = np.std(samples)
-        
+
         # Should be within 20% of expected (with 1000 samples)
         assert 0.8 * std < actual_std < 1.2 * std
 
-    @given(st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False), 
-           st.integers(min_value=4, max_value=16), 
-           st.floats(min_value=20.0, max_value=1000.0, allow_nan=False, allow_infinity=False))
+    @given(
+        st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False),
+        st.integers(min_value=4, max_value=16),
+        st.floats(min_value=20.0, max_value=1000.0, allow_nan=False, allow_infinity=False),
+    )
     @settings(max_examples=100)
     def test_quantize_reduces_precision(self, value, bits, range_val):
         """Quantization should reduce precision based on bit depth."""
         assume(bits > 0)
         assume(range_val > 0)
         assume(abs(value) < range_val)  # Value must be within range
-        
+
         result = SensorNoise.quantize(value, bits, range_val)
-        
+
         # Result should be within range
         assert abs(result) <= range_val * 1.1
-        
+
         # Result should be close to original
         assert abs(result - value) < range_val / (2 ** (bits - 1))
 
@@ -95,12 +97,12 @@ class TestIMUDataProperties:
         emulator = SensorEmulator(add_noise=False)
         emulator.set_attitude(np.array(euler))
         emulator.set_angular_rates(np.array(rates))
-        
+
         imu = emulator.read_imu()
-        
+
         # Total acceleration magnitude
         total_accel = np.sqrt(imu.ax**2 + imu.ay**2 + imu.az**2)
-        
+
         # Should be reasonable (gravity + rotation effects)
         assert 5.0 < total_accel < 20.0
 
@@ -110,9 +112,9 @@ class TestIMUDataProperties:
         """IMU rates should match the values set (without noise)."""
         emulator = SensorEmulator(add_noise=False)
         emulator.set_angular_rates(np.array(rates))
-        
+
         imu = emulator.read_imu()
-        
+
         assert abs(imu.gx - rates[0]) < 0.001
         assert abs(imu.gy - rates[1]) < 0.001
         assert abs(imu.gz - rates[2]) < 0.001
@@ -123,15 +125,15 @@ class TestIMUDataProperties:
         """IMU timestamps should be monotonically increasing."""
         emulator = SensorEmulator(add_noise=False)
         emulator.set_attitude(np.array(euler))
-        
+
         timestamps = []
         for _ in range(10):
             imu = emulator.read_imu()
             timestamps.append(imu.timestamp_us)
-        
+
         # Should be increasing
         for i in range(1, len(timestamps)):
-            assert timestamps[i] >= timestamps[i-1]
+            assert timestamps[i] >= timestamps[i - 1]
 
 
 class TestMagDataProperties:
@@ -143,11 +145,11 @@ class TestMagDataProperties:
         """Magnetic field magnitude should be within Earth's range."""
         emulator = SensorEmulator(use_igrf=False, add_noise=False)
         emulator.set_attitude(np.array(euler))
-        
+
         mag = emulator.read_mag()
-        
+
         magnitude = np.sqrt(mag.mx**2 + mag.my**2 + mag.mz**2)
-        
+
         # Earth's field is roughly 25-65 µT
         assert 10.0 < magnitude < 100.0
 
@@ -156,36 +158,38 @@ class TestMagDataProperties:
     def test_mag_field_changes_with_attitude(self, euler1, euler2):
         """Mag field in body frame should change with attitude."""
         assume(not np.allclose(euler1, euler2, atol=0.1))
-        
+
         emulator = SensorEmulator(use_igrf=False, add_noise=False)
-        
+
         # Read at first attitude
         emulator.set_attitude(np.array(euler1))
         mag1 = emulator.read_mag()
-        
+
         # Read at second attitude
         emulator.set_attitude(np.array(euler2))
         mag2 = emulator.read_mag()
-        
+
         # Should be different
-        assert (abs(mag1.mx - mag2.mx) > 0.01 or
-                abs(mag1.my - mag2.my) > 0.01 or
-                abs(mag1.mz - mag2.mz) > 0.01)
+        assert (
+            abs(mag1.mx - mag2.mx) > 0.01
+            or abs(mag1.my - mag2.my) > 0.01
+            or abs(mag1.mz - mag2.mz) > 0.01
+        )
 
     @given(euler_angles)
     @settings(max_examples=100)
     def test_mag_field_rotates_opposite(self, euler):
         """Mag field should appear to rotate opposite to body rotation."""
         emulator = SensorEmulator(use_igrf=False, add_noise=False)
-        
+
         # Zero attitude
         emulator.set_attitude(np.array([0.0, 0.0, 0.0]))
         mag0 = emulator.read_mag()
-        
+
         # Rotate body 90° around Z
-        emulator.set_attitude(np.array([0.0, 0.0, np.pi/2]))
+        emulator.set_attitude(np.array([0.0, 0.0, np.pi / 2]))
         mag90 = emulator.read_mag()
-        
+
         # Field should have rotated (in body frame)
         assert abs(mag0.mx - mag90.mx) > 0.1
 
@@ -198,9 +202,9 @@ class TestOrbitalPositionProperties:
     def test_position_returns_valid_coordinates(self, alt, t):
         """Position should ALWAYS return valid lat/lon/alt."""
         orbital = OrbitalPosition(alt_km=alt)
-        
+
         lat, lon, ret_alt = orbital.get_position(t)
-        
+
         assert -90 <= lat <= 90
         assert isinstance(lon, float)  # May exceed 180 due to Earth rotation
         assert ret_alt == alt
@@ -210,10 +214,10 @@ class TestOrbitalPositionProperties:
     def test_magnetic_field_returns_array(self, alt, t):
         """Magnetic field should return 3-element array."""
         orbital = OrbitalPosition(alt_km=alt, use_igrf=False)
-        
+
         lat, lon, ret_alt = orbital.get_position(t)
         B = orbital.get_magnetic_field_ned(lat, lon, ret_alt)
-        
+
         assert isinstance(B, np.ndarray)
         assert len(B) == 3
         assert not np.isnan(B).any()
@@ -223,11 +227,11 @@ class TestOrbitalPositionProperties:
     def test_period_calculated_correctly(self, alt):
         """Orbital period should follow Kepler's 3rd law."""
         orbital = OrbitalPosition(alt_km=alt)
-        
+
         # Higher altitude = longer period
         orbital_low = OrbitalPosition(alt_km=200.0)
         orbital_high = OrbitalPosition(alt_km=800.0)
-        
+
         assert orbital_high.period_s > orbital_low.period_s
         assert orbital.period_s > 0
 
@@ -240,12 +244,12 @@ class TestRotationMatrixProperties:
     def test_rotation_matrix_orthogonal(self, euler):
         """Rotation matrix should be orthogonal: R^T @ R = I."""
         emulator = SensorEmulator()
-        
+
         R = emulator._euler_to_rotation_matrix(np.array(euler))
-        
+
         # R^T @ R should be identity
         identity = R.T @ R
-        
+
         assert np.allclose(identity, np.eye(3), atol=1e-10)
 
     @given(euler_angles)
@@ -253,11 +257,11 @@ class TestRotationMatrixProperties:
     def test_rotation_matrix_determinant_one(self, euler):
         """Rotation matrix should have determinant +1 (proper rotation)."""
         emulator = SensorEmulator()
-        
+
         R = emulator._euler_to_rotation_matrix(np.array(euler))
-        
+
         det = np.linalg.det(R)
-        
+
         assert abs(det - 1.0) < 1e-10
 
     @given(euler_angles, euler_angles)
@@ -265,14 +269,14 @@ class TestRotationMatrixProperties:
     def test_rotation_composition(self, euler1, euler2):
         """Rotation composition should work."""
         emulator = SensorEmulator()
-        
+
         R1 = emulator._euler_to_rotation_matrix(np.array(euler1))
         R2 = emulator._euler_to_rotation_matrix(np.array(euler2))
-        
+
         # Composition should also be orthogonal
         R_combined = R1 @ R2
         identity = R_combined.T @ R_combined
-        
+
         assert np.allclose(identity, np.eye(3), atol=1e-10)
 
 
@@ -284,9 +288,9 @@ class TestTemperatureProperties:
     def test_temperature_reasonable_range(self, t):
         """Temperature should be in reasonable range for LEO."""
         emulator = SensorEmulator(add_noise=False)
-        
+
         temp = emulator.read_temp()
-        
+
         # LEO temperatures typically -50°C to +50°C
         assert -100 < temp < 100
 
@@ -295,10 +299,10 @@ class TestTemperatureProperties:
     def test_temperature_reasonable_over_time(self, t):
         """Temperature should be reasonable over time."""
         emulator = SensorEmulator(add_noise=False)
-        
+
         # Read temperature
         temp = emulator.read_temp()
-        
+
         # Should be in reasonable range
         assert -100 < temp < 100
 

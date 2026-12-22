@@ -29,7 +29,6 @@ from enum import IntEnum, auto
 from typing import Optional, Callable, Protocol
 from collections import deque
 
-
 # ============================================================================ #
 #  Protocol constants                                                          #
 # ============================================================================ #
@@ -43,6 +42,7 @@ MAX_RETRIES = 3
 
 class PacketType(IntEnum):
     """Packet type identifiers."""
+
     TELEMETRY = 0x01
     COMMAND = 0x02
     ACK = 0x03
@@ -55,6 +55,7 @@ class PacketType(IntEnum):
 
 class CommandId(IntEnum):
     """Command identifiers."""
+
     CMD_ECHO = 1
     CMD_REBOOT = 2
     CMD_SET_MODE = 3
@@ -65,6 +66,7 @@ class CommandId(IntEnum):
 
 class FlightMode(IntEnum):
     """Flight software modes."""
+
     FM_BOOT = 0
     FM_SAFE = 1
     FM_DETUMBLE = 2
@@ -75,6 +77,7 @@ class FlightMode(IntEnum):
 
 class EnergyState(IntEnum):
     """Energy states."""
+
     ENERGY_NOMINAL = 0
     ENERGY_LOW = 1
     ENERGY_CRITICAL = 2
@@ -112,6 +115,7 @@ def crc16_ccitt(data: bytes) -> int:
 @dataclass
 class BinaryPacket:
     """Binary protocol packet."""
+
     seq: int = 0
     ptype: PacketType = PacketType.TELEMETRY
     payload: bytes = field(default_factory=bytes)
@@ -145,11 +149,11 @@ class BinaryPacket:
         if len(data) < expected_len:
             return None
 
-        payload = data[4:4+length]
-        received_crc = struct.unpack("<H", data[4+length:4+length+2])[0]
+        payload = data[4 : 4 + length]
+        received_crc = struct.unpack("<H", data[4 + length : 4 + length + 2])[0]
 
         # Verify CRC (exclude SYNC byte)
-        computed_crc = crc16_ccitt(data[1:4+length])
+        computed_crc = crc16_ccitt(data[1 : 4 + length])
         if computed_crc != received_crc:
             return None
 
@@ -159,9 +163,10 @@ class BinaryPacket:
 @dataclass
 class TelemetryPacket:
     """Telemetry data packet."""
+
     timestamp_ms: int = 0
     attitude: tuple[float, float, float] = (0.0, 0.0, 0.0)  # rad
-    rates: tuple[float, float, float] = (0.0, 0.0, 0.0)   # rad/s
+    rates: tuple[float, float, float] = (0.0, 0.0, 0.0)  # rad/s
     temp: float = 25.0
     flags: int = 0
 
@@ -171,30 +176,35 @@ class TelemetryPacket:
     def encode(self) -> bytes:
         return self._STRUCT.pack(
             self.timestamp_ms,
-            self.attitude[0], self.attitude[1], self.attitude[2],
-            self.rates[0], self.rates[1], self.rates[2],
+            self.attitude[0],
+            self.attitude[1],
+            self.attitude[2],
+            self.rates[0],
+            self.rates[1],
+            self.rates[2],
             self.temp,
-            self.flags
+            self.flags,
         )
 
     @classmethod
     def decode(cls, data: bytes) -> "TelemetryPacket":
         if len(data) != cls.SIZE:
             raise ValueError(f"Invalid telemetry size: {len(data)}")
-        
+
         unpacked = cls._STRUCT.unpack(data)
         return cls(
             timestamp_ms=unpacked[0],
             attitude=(unpacked[1], unpacked[2], unpacked[3]),
             rates=(unpacked[4], unpacked[5], unpacked[6]),
             temp=unpacked[7],
-            flags=unpacked[8]
+            flags=unpacked[8],
         )
 
 
 @dataclass
 class CommandPacket:
     """Command packet."""
+
     cmd_id: CommandId = CommandId.CMD_ECHO
     param: int = 0
     data: bytes = field(default_factory=bytes)
@@ -209,16 +219,13 @@ class CommandPacket:
         if len(data) < 5:
             raise ValueError("Invalid command size")
         unpacked = cls._STRUCT.unpack(data[:5])
-        return cls(
-            cmd_id=CommandId(unpacked[0]),
-            param=unpacked[1],
-            data=data[5:]
-        )
+        return cls(cmd_id=CommandId(unpacked[0]), param=unpacked[1], data=data[5:])
 
 
 @dataclass
 class AckPacket:
     """ACK/NACK response packet."""
+
     acked_seq: int = 0
     status: int = 0  # 0 = ACK, non-zero = error code
 
@@ -241,17 +248,17 @@ class AckPacket:
 class BinaryProtocol:
     """
     Binary protocol handler with ACK/NAK and retransmission.
-    
+
     Usage:
         protocol = BinaryProtocol()
         protocol.start()
-        
+
         # Send command with ACK
         success = protocol.send_command(CMD_SET_MODE, param=3)
-        
+
         # Receive telemetry
         packet = protocol.receive()
-        
+
         protocol.stop()
     """
 
@@ -260,12 +267,12 @@ class BinaryProtocol:
         self._seq = 0
         self._lock = threading.Lock()
         self._running = False
-        
+
         # ACK tracking
         self._pending: dict[int, tuple[BinaryPacket, float, int]] = {}
         self._ack_queue: queue.Queue = queue.Queue()
         self._receive_queue: queue.Queue = queue.Queue()
-        
+
         # Statistics
         self._stats = {
             "tx_packets": 0,
@@ -274,7 +281,7 @@ class BinaryProtocol:
             "rx_bytes": 0,
             "crc_errors": 0,
             "timeouts": 0,
-            "retries": 0
+            "retries": 0,
         }
 
     @property
@@ -397,11 +404,11 @@ def parse_telemetry_text(text: str) -> Optional[TelemetryPacket]:
     import math
 
     # Extract attitude in degrees
-    att_match = re.search(r'att=\[([^]]+)\]', text)
+    att_match = re.search(r"att=\[([^]]+)\]", text)
     if not att_match:
         return None
 
-    att_values = [float(x.strip()) for x in att_match.group(1).split(',')]
+    att_values = [float(x.strip()) for x in att_match.group(1).split(",")]
     attitude = (
         math.radians(att_values[0]) if len(att_values) > 0 else 0.0,
         math.radians(att_values[1]) if len(att_values) > 1 else 0.0,
@@ -409,18 +416,14 @@ def parse_telemetry_text(text: str) -> Optional[TelemetryPacket]:
     )
 
     # Extract flags
-    flags_match = re.search(r'flags=(0x[0-9a-fA-F]+)', text)
+    flags_match = re.search(r"flags=(0x[0-9a-fA-F]+)", text)
     flags = int(flags_match.group(1), 16) if flags_match else 0
 
     # Timestamp
     timestamp_ms = int(time.time() * 1000) % (86400 * 1000)
 
     return TelemetryPacket(
-        timestamp_ms=timestamp_ms,
-        attitude=attitude,
-        rates=(0.0, 0.0, 0.0),
-        temp=25.0,
-        flags=flags
+        timestamp_ms=timestamp_ms, attitude=attitude, rates=(0.0, 0.0, 0.0), temp=25.0, flags=flags
     )
 
 
@@ -471,7 +474,7 @@ if __name__ == "__main__":
         attitude=(0.1, 0.2, 0.3),
         rates=(0.01, 0.02, 0.03),
         temp=25.5,
-        flags=0x03
+        flags=0x03,
     )
     tele_encoded = tele.encode()
     tele_decoded = TelemetryPacket.decode(tele_encoded)

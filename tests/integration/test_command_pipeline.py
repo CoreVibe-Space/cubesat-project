@@ -6,20 +6,28 @@ Tests the logical flow end-to-end without requiring a running broker:
 3. BrokerClient → GroundStationLink serial flow
 4. Full round-trip: broker message → OBC → response → broker format
 """
+
 import sys
 import os
 import json
 from unittest.mock import MagicMock, patch
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "simulation", "cubesat-sim"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "hil", "cubesat-hil"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "microservices"))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(__file__), "..", "..", "ground-station", "simulation", "cubesat-sim"
+    ),
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "hil", "cubesat-hil")
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "microservices")
+)
 
 import logging
+
 logging.disable(logging.CRITICAL)
 
 
@@ -34,6 +42,7 @@ class TestOBCSimCommandPipeline:
     @pytest.fixture
     def sim(self):
         from obc_sim import OBCSimulator
+
         s = OBCSimulator()
         # Capture messages that would go to broker
         s._sent_messages = []
@@ -125,6 +134,7 @@ class TestMockSatellitePipeline:
     @pytest.fixture
     def link(self):
         from realtime_hil import MockSatelliteLink
+
         return MockSatelliteLink()
 
     def test_command_to_response_cycle(self, link):
@@ -157,6 +167,7 @@ class TestBrokerPublisherPipeline:
     @pytest.fixture
     def broker(self):
         from realtime_hil import BrokerPublisher
+
         b = BrokerPublisher("localhost", 5555)
         b._connected = True
         b._socket = MagicMock()
@@ -165,6 +176,7 @@ class TestBrokerPublisherPipeline:
     @pytest.fixture
     def gs_link(self):
         from realtime_hil import GroundStationLink
+
         l = GroundStationLink("/dev/ttyUSB0")
         mock_ser = MagicMock()
         mock_ser.is_open = True
@@ -186,6 +198,7 @@ class TestBrokerPublisherPipeline:
     def test_broker_to_mock_link(self, broker):
         """Full pipeline: broker message → get_command → mock send_command."""
         from realtime_hil import MockSatelliteLink
+
         link = MockSatelliteLink()
 
         msg = {"type": "PUBLISH", "topic": "commands", "data": "get_status"}
@@ -212,6 +225,7 @@ class TestBrokerPublisherPipeline:
     def test_broker_to_mock_to_publish(self, broker):
         """Full round-trip: broker cmd → mock → response → broker."""
         from realtime_hil import MockSatelliteLink
+
         link = MockSatelliteLink()
 
         # Simulate incoming command from broker

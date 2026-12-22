@@ -1,4 +1,5 @@
 """Tests for attitude validation helper."""
+
 import sys
 import os
 import math

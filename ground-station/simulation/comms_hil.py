@@ -18,16 +18,29 @@ from typing import Optional, Callable
 from threading import Thread, Lock
 
 try:
-    from ground_station import GroundStation, SatelliteConfig, RFLink, GroundStationConfig, RFLinkConfig
+    from ground_station import (
+        GroundStation,
+        SatelliteConfig,
+        RFLink,
+        GroundStationConfig,
+        RFLinkConfig,
+    )
     from rf_simulator import RFSimulator, Packet
 except ImportError:
-    from simulation.ground_station import GroundStation, SatelliteConfig, RFLink, GroundStationConfig, RFLinkConfig
+    from simulation.ground_station import (
+        GroundStation,
+        SatelliteConfig,
+        RFLink,
+        GroundStationConfig,
+        RFLinkConfig,
+    )
     from simulation.rf_simulator import RFSimulator, Packet
 
 
 @dataclass
 class CommsLog:
     """Registro de comunicación."""
+
     timestamp: datetime
     direction: str  # "tx" o "rx"
     frequency: float
@@ -42,6 +55,7 @@ class CommsLog:
 @dataclass
 class CommsConfig:
     """Configuración de comunicaciones."""
+
     enable_logging: bool = True
     log_file: str = "comms_log.jsonl"
     propagation_delay_ms: float = 2000.0  # 2 segundos típ.
@@ -64,17 +78,22 @@ class CommsLogger:
             self.entries.append(entry)
             if self.log_file:
                 with open(self.log_file, "a") as f:
-                    f.write(json.dumps({
-                        "timestamp": entry.timestamp.isoformat(),
-                        "direction": entry.direction,
-                        "frequency": entry.frequency,
-                        "snr": entry.snr,
-                        "ber": entry.ber,
-                        "payload_size": entry.payload_size,
-                        "success": entry.success,
-                        "delay_ms": entry.delay_ms,
-                        "doppler_hz": entry.doppler_hz,
-                    }) + "\n")
+                    f.write(
+                        json.dumps(
+                            {
+                                "timestamp": entry.timestamp.isoformat(),
+                                "direction": entry.direction,
+                                "frequency": entry.frequency,
+                                "snr": entry.snr,
+                                "ber": entry.ber,
+                                "payload_size": entry.payload_size,
+                                "success": entry.success,
+                                "delay_ms": entry.delay_ms,
+                                "doppler_hz": entry.doppler_hz,
+                            }
+                        )
+                        + "\n"
+                    )
 
     def get_stats(self) -> dict:
         """Retorna estadísticas."""
@@ -99,7 +118,7 @@ class CommsHIL:
         gs_config: GroundStationConfig,
         sat_config: SatelliteConfig,
         link_config: RFLinkConfig,
-        comms_config: CommsConfig = None
+        comms_config: CommsConfig = None,
     ):
         self.gs = GroundStation(gs_config)
         self.sat = sat_config
@@ -166,6 +185,7 @@ class CommsHIL:
         delay = self.config.propagation_delay_ms / 1000.0
         if self.config.jitter_ms > 0:
             import random
+
             delay += random.uniform(-1, 1) * self.config.jitter_ms / 1000.0
         time.sleep(delay)
 
@@ -178,17 +198,19 @@ class CommsHIL:
             success = True
 
         if self.logger:
-            self.logger.log(CommsLog(
-                timestamp=timestamp,
-                direction="tx",
-                frequency=self.link.link.frequency,
-                snr=snr_db,
-                ber=ber,
-                payload_size=len(payload),
-                success=success,
-                delay_ms=delay * 1000,
-                doppler_hz=doppler,
-            ))
+            self.logger.log(
+                CommsLog(
+                    timestamp=timestamp,
+                    direction="tx",
+                    frequency=self.link.link.frequency,
+                    snr=snr_db,
+                    ber=ber,
+                    payload_size=len(payload),
+                    success=success,
+                    delay_ms=delay * 1000,
+                    doppler_hz=doppler,
+                )
+            )
 
         if success:
             self.rx_queue.put(payload)
@@ -205,5 +227,6 @@ class CommsHIL:
             "snr_db": snr,
             "rx_power_dbw": rx_power,
             "path_loss_db": path_loss,
-            "distance_km": self.link.calculate_distance(self._elevation, self.sat.altitude * 1000) / 1000,
+            "distance_km": self.link.calculate_distance(self._elevation, self.sat.altitude * 1000)
+            / 1000,
         }

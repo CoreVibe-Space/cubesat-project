@@ -17,7 +17,9 @@ import argparse
 import stat
 
 # Add project root to path
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+)
 
 import start_hil
 
@@ -163,9 +165,9 @@ class TestPopenLogRedirection:
             fh, log_path = start_hil.open_log_file(tmp, "ECHO_TEST")
             assert fh is not None
             import subprocess
+
             p = subprocess.Popen(
-                [sys.executable, "-c", "print('hello from service')"],
-                stdout=fh, stderr=fh
+                [sys.executable, "-c", "print('hello from service')"], stdout=fh, stderr=fh
             )
             p.wait()
             fh.close()
@@ -235,6 +237,7 @@ class TestPortDetection:
     def test_busy_port_bound_on_all_interfaces_not_free(self):
         import socket
         import threading
+
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("0.0.0.0", 0))
         listener.listen(1)
@@ -256,6 +259,7 @@ class TestPortDetection:
 
     def test_unused_port_is_free(self):
         import socket
+
         probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -265,8 +269,10 @@ class TestPortDetection:
 
 # --- helpers ---
 
+
 class mock_process:
     """A fake subprocess.Popen-like object."""
+
     def __init__(self):
         self.terminate_called = False
         self.stdout = None

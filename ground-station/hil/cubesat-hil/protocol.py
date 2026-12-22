@@ -23,6 +23,7 @@ class FlightMode(IntEnum):
 
 class ValidationWarning(UserWarning):
     """Base warning for telemetry validation failures."""
+
     pass
 
 
@@ -136,9 +137,7 @@ class TelemetryPacket:
     @classmethod
     def from_bytes(cls, data: bytes) -> "TelemetryPacket":
         if len(data) != cls._SIZE:
-            raise ValueError(
-                f"Expected {cls._SIZE} bytes, got {len(data)}"
-            )
+            raise ValueError(f"Expected {cls._SIZE} bytes, got {len(data)}")
 
         unpacked = struct.unpack(cls._FORMAT, data)
         timestamp_ms = unpacked[0]
@@ -172,7 +171,7 @@ class TelemetryPacket:
         import warnings
 
         # Extract mode (0=BOOT, 1=SAFE, 2=DETUMBLE, 3=NOMINAL, etc.)
-        mode_match = re.search(r'mode=(-?\d+)', text)
+        mode_match = re.search(r"mode=(-?\d+)", text)
         mode = int(mode_match.group(1)) if mode_match else 0
 
         # Validate mode
@@ -184,9 +183,9 @@ class TelemetryPacket:
             )
 
         # Extract attitude [roll, pitch, yaw] in DEGREES
-        att_match = re.search(r'att=\[([^]]+)\]', text)
+        att_match = re.search(r"att=\[([^]]+)\]", text)
         if att_match:
-            att_values = [float(x.strip()) for x in att_match.group(1).split(',')]
+            att_values = [float(x.strip()) for x in att_match.group(1).split(",")]
         else:
             att_values = [0.0, 0.0, 0.0]
 
@@ -196,7 +195,7 @@ class TelemetryPacket:
             warnings.warn(warn_msg, ValidationWarning)
 
         # Extract flags
-        flags_match = re.search(r'flags=(0x[0-9a-fA-F]+)', text)
+        flags_match = re.search(r"flags=(0x[0-9a-fA-F]+)", text)
         flags = int(flags_match.group(1), 16) if flags_match else 0
 
         # Validate flags
@@ -225,7 +224,11 @@ class TelemetryPacket:
             self.attitude[2] * 180.0 / 3.141592653589793,
         )
         # Use stored mode (from from_text), default to NOMINAL if not set
-        mode = FlightMode(self.mode) if hasattr(self, 'mode') and self.mode is not None else FlightMode.FM_NOMINAL
+        mode = (
+            FlightMode(self.mode)
+            if hasattr(self, "mode") and self.mode is not None
+            else FlightMode.FM_NOMINAL
+        )
         mode_name = FLIGHT_MODE_NAMES.get(mode, "NOMINAL")
         return TelemetryData(
             timestamp_ms=self.timestamp_ms,
@@ -395,9 +398,7 @@ def _validate_attitude(
     # Strict mode: raise on violations
     if violations:
         if strict:
-            raise ValueError(
-                f"attitude: {violations[0]}. Roll: ±180°, Pitch: ±90°, Yaw: ±180°"
-            )
+            raise ValueError(f"attitude: {violations[0]}. Roll: ±180°, Pitch: ±90°, Yaw: ±180°")
         # Lenient mode: emit warning and clamp
         warnings_list.append(
             f"Attitude out of bounds: {', '.join(violations)}, clamped to valid range"
