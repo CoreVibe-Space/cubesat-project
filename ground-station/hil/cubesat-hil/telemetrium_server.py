@@ -205,8 +205,8 @@ class TelemetryServer:
                                         self.add_command_response(response_str)
                                 elif topic_str == "telemetry":
                                     self._process_broker_telemetry(msg.get("data", {}))
-                            except:
-                                pass
+                            except Exception as exc:
+                                logger.warning(f"Failed to process broker message: {exc}")
                     else:
                         # recv returned empty — broker closed the connection
                         logger.warning("Broker connection closed (empty recv)")
