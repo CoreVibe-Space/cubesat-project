@@ -25,7 +25,7 @@ class TestHC12TelemetryDataclass:
     """Task 1: HC12Telemetry dataclass with 18 fields + 2 derived."""
 
     def test_hc12_telemetry_has_all_fields(self):
-        """All 19 fields should be present in the dataclass."""
+        """All telemetry fields (HC-12 base fields + OBC extensions) must exist."""
         fields = HC12Telemetry.__dataclass_fields__.keys()
         expected_fields = [
             "timestamp",
@@ -50,13 +50,19 @@ class TestHC12TelemetryDataclass:
             "crc8",
             "solar_current",
             "battery_soc",
+            # OBC extension fields
+            "battery_mv",
+            "solar_voltage_mv",
+            "solar_power_mw",
+            "energy_state",
+            "received_at",
         ]
 
         for field in expected_fields:
             assert field in fields, f"Missing field: {field}"
 
-        # Should have 22 public + 2 internal for CRC tracking
-        assert len(fields) == 24
+        # 27 public fields + 2 internal CRC tracking fields
+        assert len(fields) == 29
 
     def test_hc12_telemetry_derived_fields(self):
         """power_total and is_valid should be derived properties."""
