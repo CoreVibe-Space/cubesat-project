@@ -131,6 +131,14 @@ def transform_to_canonical(data: Dict[str, Any]) -> Dict[str, Any]:
     """
     result = {}
 
+    # 0. Flatten nested OBC simulator sensor payloads (sensors: {...}) so their
+    # values participate in the same canonical mapping below.
+    data = dict(data)
+    sensors = data.get("sensors")
+    if isinstance(sensors, dict):
+        for sensor_key, sensor_value in sensors.items():
+            data.setdefault(sensor_key, sensor_value)
+
     # 1. Field name mapping (flight_mode → mission_phase, mode → mission_phase)
     for source_field, canonical_field in CANONICAL_FIELD_MAP.items():
         if source_field in data:
@@ -199,6 +207,25 @@ def transform_to_canonical(data: Dict[str, Any]) -> Dict[str, Any]:
             result[key] = value
 
     return result
+
+
+def _battery_soc_percent(value: Any) -> int:
+    """Normalize battery state of charge to an integer percentage (0-100).
+
+    Accepts either a fraction (0.0-1.0, the canonical contract) or an already
+    computed percentage (0-100). Values are clamped to 0-100.
+    """
+    if value is None:
+        return 0
+    try:
+        soc = float(value)
+    except (TypeError, ValueError):
+        return 0
+    if soc <= 0:
+        return 0
+    if soc <= 1.0:
+        soc *= 100.0
+    return int(max(0, min(100, round(soc))))
 
 
 class OBCState:
@@ -394,25 +421,32 @@ class TelemetryBridge:
 
             if msg_type == MessageType.PUBLISH.value and topic == Topics.TELEMETRY.value:
                 data = message.get("data", {})
+                if not isinstance(data, dict):
+                    return
 
-                # Always use real OBC telemetry data, not the full data dict.
-                # The full dict contains top-level roll/pitch/yaw and missing fields
-                # that would fall back to defaults (temp=20.0, hum=50.0, etc.)
+                # Prefer the nested "real" payload when present (realtime_hil);
+                # otherwise consume the flat payload directly (obc_sim, full sim).
                 real_data = data.get("real")
-                if real_data:
-                    source_data = real_data
+                if isinstance(real_data, dict):
+                    source_data = dict(real_data)
                     source_data["is_real_hardware"] = True
+                else:
+                    source_data = data
 
+                if source_data:
                     # Use unified canonical transformation
                     canonical_data = transform_to_canonical(source_data)
                     self._forward_to_dashboard(canonical_data)
 
             elif msg_type == MessageType.PUBLISH.value and topic in ["hil", b"hil"]:
                 data = message.get("data", {})
+                if not isinstance(data, dict):
+                    return
                 real_data = data.get("real")
-                if real_data:
+                source_data = real_data if isinstance(real_data, dict) else data
+                if source_data:
                     # Use unified canonical transformation for HIL too
-                    canonical_data = transform_to_canonical(real_data)
+                    canonical_data = transform_to_canonical(source_data)
                     self._forward_hil_to_dashboard(canonical_data)
 
         except json.JSONDecodeError:
@@ -428,12 +462,9 @@ class TelemetryBridge:
         # Build POST payload: HC12 packet + optional OBC battery for separate display
         post_payload: Dict[str, Any] = {
             "packet": hc12_packet,
-            "obc_battery_soc": int(obc_data.get("obc_battery_soc", 0)),
+            "obc_battery_soc": _battery_soc_percent(obc_data.get("obc_battery_soc")),
             "is_real_hardware": bool(obc_data.get("is_real_hardware", False)),
         }
-        obc_bat = obc_data.get("obc_battery_soc", 0)
-        if obc_bat > 0:
-            post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100
 
         # POST to dashboard server
         try:
@@ -486,7 +517,7 @@ class TelemetryBridge:
             "sy": round(hil_data.get("sun_y", 0.5), 2),
             "f": hil_data.get("flags", 0),
             "sol": hil_data.get("solar_mA", 0),
-            "bat": int(hil_data.get("battery_soc", 0) * 100),
+            "bat": _battery_soc_percent(hil_data.get("battery_soc")),
         }
 
         json_str = json.dumps(packet_data, separators=(",", ":"))
@@ -495,10 +526,9 @@ class TelemetryBridge:
         hc12_packet = f"[JSON]{json.dumps(packet_data, separators=(',', ':'))}"
 
         # Include OBC battery if available (for separate display alongside sim value)
-        post_payload = {"packet": hc12_packet}
-        obc_bat = hil_data.get("obc_battery_soc", 0)
-        if obc_bat > 0:
-            post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100
+        post_payload: Dict[str, Any] = {"packet": hc12_packet}
+        if hil_data.get("obc_battery_soc") is not None:
+            post_payload["obc_battery_soc"] = _battery_soc_percent(hil_data.get("obc_battery_soc"))
 
         try:
             response = requests.post(
@@ -604,7 +634,7 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
         "sy": round(sun_y, 2),
         "f": flags,
         "sol": obc_data.get("solar_mA", 0),
-        "bat": int(obc_data.get("battery_soc", 0) * 100),
+        "bat": _battery_soc_percent(obc_data.get("battery_soc")),
     }
 
     # Serialize to JSON string (no spaces, matches protocol parser)
