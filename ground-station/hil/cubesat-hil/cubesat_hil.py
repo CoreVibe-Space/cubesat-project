@@ -47,53 +47,7 @@ def setup_logging(enable_log: bool, log_filename: Optional[str] = None):
     return logging.getLogger(__name__)
 
 
-class SimulatedOrbit:
-    """Generate simulated orbital position."""
-
-    def __init__(
-        self,
-        altitude_km: float = 400.0,
-        inclination_deg: float = 97.0,
-        initial_lat: float = -34.6,
-        initial_lon: float = -58.4,
-    ):
-        import math
-
-        self.altitude_km = altitude_km
-        self.inclination_deg = inclination_deg
-        self.initial_lat = initial_lat
-        self.initial_lon = initial_lon
-
-        earth_radius_km = 6371.0
-        orbital_radius_km = earth_radius_km + altitude_km
-        inclination_rad = math.radians(inclination_deg)
-
-        self.orbital_period_sec = 2 * math.pi * math.sqrt((orbital_radius_km**3) / 398600.4)
-
-        self.earth_rotation_rate = 360.0 / 86164.0
-        self._start_time = time.time()
-
-    def get_position(self, sim_time: float) -> tuple[float, float, float]:
-        import math
-
-        mean_anomaly = (2 * math.pi * sim_time) / self.orbital_period_sec
-
-        raan = math.radians(self.initial_lon + self.earth_rotation_rate * sim_time)
-
-        argument_of_latitude = mean_anomaly
-
-        inclination_rad = math.radians(self.inclination_deg)
-
-        lat_sin = math.sin(inclination_rad) * math.sin(argument_of_latitude)
-        lat_sin = max(-1.0, min(1.0, lat_sin))  # Clamp to [-1, 1]
-        lat = math.degrees(math.asin(lat_sin))
-
-        lon = math.degrees(raan + argument_of_latitude * math.cos(inclination_rad))
-
-        return lat, lon, self.altitude_km
-
-
-def generate_simulated_telemetry(sim_time: float, orbit: SimulatedOrbit) -> TelemetryPacket:
+def generate_simulated_telemetry(sim_time: float) -> TelemetryPacket:
     """Generate simulated telemetry data for testing."""
     import math
 
@@ -217,8 +171,6 @@ def main():
     use_real_gps = not args.no_gps and not args.sim
     gps_hybrid = GpsHybrid(use_real=use_real_gps)
 
-    orbit = SimulatedOrbit()
-
     visualizer: Optional[CubeSatVisualizer] = None
     if args.viz and VISUALIZER_AVAILABLE:
         try:
@@ -255,7 +207,7 @@ def main():
             sim_time += dt
 
             if args.sim:
-                packet = generate_simulated_telemetry(sim_time * time_accel, orbit)
+                packet = generate_simulated_telemetry(sim_time * time_accel)
                 telemetry_data = packet_to_ui_telemetry(packet)
                 telemetry_data.flight_mode = "NOMINAL"
                 connection_state = CONNECTION_SIMULATION
