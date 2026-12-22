@@ -51,6 +51,10 @@ target-version = ["py39", "py310", "py311", "py312"]
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
+# Excluded from typing analysis: local virtualenvs, build output and
+# the cubesat-obc submodule (has its own repo/CI). Legacy typing debt in the
+# ground-station modules is tracked in the remediation plan (task F2.7).
+exclude = ["^(\\.venv|venv|build|htmlcov|htmlcov_final|flight-software)/"]
 
 [tool.coverage.run]
 source = ["."]
