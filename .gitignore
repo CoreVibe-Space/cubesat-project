@@ -57,3 +57,11 @@ docs/_build/
 
 # Agent tooling
 .atl/
+
+# Internal development artifacts (private, never published)
+odd/
+openspec/
+sdd/
+docs/private/
+.agents/
+skills-lock.json
