@@ -173,7 +173,7 @@ class BrokerPublisher:
                     msg = json.loads(line.decode())
                     if msg.get("type") == "PUBLISH" and msg.get("topic") == "commands":
                         return msg.get("data")
-                except:
+                except (ValueError, UnicodeDecodeError):
                     continue
         except Exception:
             pass
@@ -302,8 +302,8 @@ class BrokerPublisher:
                             msg = json.loads(line.decode())
                             if msg.get("topic") == "orbital_state":
                                 return msg.get("data", msg)
-                        except:
-                            pass
+                        except (ValueError, UnicodeDecodeError):
+                            continue
                 except BlockingIOError:
                     break
         except Exception:
