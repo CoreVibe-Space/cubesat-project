@@ -1,5 +1,5 @@
 # mypy: ignore-errors
-# Typing debt (optional GUI libs): tracked in docs/private/plan-remediacion-open-source.md (F2.7).
+# Typing debt (optional GUI libs): excluded from strict mypy scope (see pyproject.toml).
 """
 3D Visualizer for CubeSat HIL using PyVista.
 Provides real-time visualization of the satellite in orbit around Earth.
