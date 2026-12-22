@@ -118,7 +118,7 @@ class CommsHIL:
         gs_config: GroundStationConfig,
         sat_config: SatelliteConfig,
         link_config: RFLinkConfig,
-        comms_config: CommsConfig = None,
+        comms_config: Optional[CommsConfig] = None,
     ):
         self.gs = GroundStation(gs_config)
         self.sat = sat_config

@@ -141,7 +141,7 @@ class CubeSatVisualizer:
             self.earth_image = plt.imread(self.earth_image_path)
         except Exception as e:
             print(f"Could not load Earth image: {e}")
-            self.earth_image = None
+            self.earth_image = None  # type: ignore[assignment]
 
         plt.ion()
         self._init_plot()
@@ -375,7 +375,7 @@ class CubeSatVisualizer:
         alt = r - self.EARTH_RADIUS
 
         if self._orbit_start_alt is None:
-            self._orbit_start_alt = alt
+            self._orbit_start_alt = alt  # type: ignore[assignment]
 
         semi_major_axis = self.EARTH_RADIUS + alt
         if semi_major_axis > 0:
@@ -665,7 +665,7 @@ class CubeSatVisualizer:
         """Check if recording."""
         return False
 
-    def start_recording(self, filename: str = None) -> str:
+    def start_recording(self, filename: Optional[str] = None) -> str:
         """Start recording - not implemented for matplotlib."""
         raise NotImplementedError("Video recording not supported with matplotlib backend")
 

@@ -144,8 +144,8 @@ class TerminalUI:
         Check for keyboard input. Returns command character or None.
         """
         if _IS_WINDOWS:
-            if msvcrt.kbhit():
-                ch = msvcrt.getch().decode("utf-8", errors="ignore")
+            if msvcrt.kbhit():  # type: ignore[attr-defined]
+                ch = msvcrt.getch().decode("utf-8", errors="ignore")  # type: ignore[attr-defined]
                 return ch.upper()
             return None
         else:

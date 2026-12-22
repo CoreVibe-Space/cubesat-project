@@ -206,6 +206,7 @@ class PassScheduler:
                     pass_peak = el
             else:
                 if in_pass:
+                    assert pass_start is not None
                     duration = (current - pass_start).total_seconds()
                     return {
                         "start": pass_start,

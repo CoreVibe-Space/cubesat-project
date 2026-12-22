@@ -461,6 +461,7 @@ if __name__ == "__main__":
     print(f"Encoded: {encoded.hex()} ({len(encoded)} bytes)")
 
     decoded = BinaryPacket.decode(encoded)
+    assert decoded is not None
     print(f"Decoded: seq={decoded.seq}, type={decoded.ptype}, payload={decoded.payload.hex()}")
 
     # Test CRC

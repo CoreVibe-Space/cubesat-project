@@ -33,7 +33,7 @@ CONNECTION_PICO_NO_GPS = "PICO_NO_GPS"
 CONNECTION_SIMULATION = "SIMULATION"
 
 
-def setup_logging(enable_log: bool, log_filename: str = None):
+def setup_logging(enable_log: bool, log_filename: Optional[str] = None):
     """Configure logging based on arguments."""
     if log_filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
