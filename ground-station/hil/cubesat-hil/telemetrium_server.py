@@ -54,9 +54,9 @@ try:
 
     FLASK_AVAILABLE = True
 except ImportError:
-    Flask = None
-    request = None
-    jsonify = None
+    Flask = None  # type: ignore[assignment,misc]
+    request = None  # type: ignore[assignment]
+    jsonify = None  # type: ignore[assignment]
 
 try:
     from flask_socketio import SocketIO
@@ -138,7 +138,7 @@ class TelemetryServer:
         self._gps_response_lock = threading.Lock()
 
         # Command responses storage (for polling fallback)
-        self._responses = []
+        self._responses: list = []
         self._responses_lock = threading.Lock()
 
         logger.info("TelemetryServer initialized")
@@ -355,6 +355,8 @@ class TelemetryServer:
 
         if self._broker_connected:
             try:
+                if self._broker_socket is None:
+                    return False
                 msg = {"type": "PUBLISH", "topic": "commands", "data": command}
                 self._broker_socket.send(json.dumps(msg).encode() + b"\n")
                 logger.info(f"Command published: {command}")
@@ -448,9 +450,11 @@ class TelemetryServer:
             result["gps_source"] = "obc"
         else:
             result["gps_source"] = "propagator"
-            result["gps_propagator_lat"] = self._last_orbital_state.get("latitude", -34.6)
-            result["gps_propagator_lon"] = self._last_orbital_state.get("longitude", -58.4)
-            result["gps_propagator_alt"] = self._last_orbital_state.get("altitude", 400.0)
+            with self._orbital_lock:
+                orbital_state = dict(self._last_orbital_state)
+            result["gps_propagator_lat"] = orbital_state.get("latitude", -34.6)
+            result["gps_propagator_lon"] = orbital_state.get("longitude", -58.4)
+            result["gps_propagator_alt"] = orbital_state.get("altitude", 400.0)
 
         return result
 

@@ -139,7 +139,7 @@ class TestTerminalUIInit:
         """TerminalUI should initialize with defaults."""
         ui = TerminalUI()
 
-        assert isinstance(ui._lock, threading.Lock)
+        assert isinstance(ui._lock, type(threading.Lock()))
         assert isinstance(ui._telemetry, TelemetryData)
         assert isinstance(ui._gps, GpsData)
         assert ui._connection_state == "SIMULATION"

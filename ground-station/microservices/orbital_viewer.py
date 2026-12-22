@@ -148,6 +148,8 @@ class OrbitalViewer(arcade.Window):
         buffer = b""
         while self._running:
             try:
+                if self._socket is None:
+                    break
                 data = self._socket.recv(4096)
                 if not data:
                     break

@@ -128,6 +128,8 @@ class CommsBroker:
         """Accept incoming client connections."""
         while self._running:
             try:
+                if self._server_socket is None:
+                    break
                 client_socket, address = self._server_socket.accept()
                 client_socket.settimeout(self.config.socket_timeout)
 
@@ -264,6 +266,11 @@ class CommsBroker:
     def _handle_unsubscribe(self, client_id: str, topic: str) -> None:
         """Handle topic unsubscription request."""
         if client_id not in self._clients:
+            return
+
+        if topic not in self._topics:
+            self.logger.warning(f"Unknown topic unsubscription: {topic}")
+            self._send_nack(client_id, f"Unknown topic: {topic}")
             return
 
         with self._lock:

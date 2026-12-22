@@ -67,8 +67,8 @@ class TestDashboardUI:
         # Check for accent color #00d4ff (cyan)
         assert "#00d4ff" in content.lower().replace(" ", ""), "Cyan accent color missing"
 
-        # Check for dark background
-        assert "#0b0d10" in content.lower().replace(" ", ""), "Dark background color missing"
+        # Check for dark background (glassmorphism v2 theme base color)
+        assert "#06080d" in content.lower().replace(" ", ""), "Dark background color missing"
 
     def test_js_has_required_functions(self):
         """JavaScript should have required functions."""
