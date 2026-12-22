@@ -273,38 +273,39 @@ class HC12Parser:
             )
             self.crc_errors += 1
 
-            # Step 6: Map to HC12Telemetry
-            telemetry = HC12Telemetry(
-                timestamp=data.get("ts", 0),
-                mission_phase=data.get("m", 0),
-                attitude_roll=self._get_nested(data, "a", 0, 0.0),
-                attitude_pitch=self._get_nested(data, "a", 1, 0.0),
-                attitude_yaw=self._get_nested(data, "a", 2, 0.0),
-                temperature=data.get("t", 0.0),
-                humidity=data.get("h", 0.0),
-                lux=data.get("l", 0.0),
-                gps_lat=self._get_nested(data, "g", 0, 0.0),
-                gps_lon=self._get_nested(data, "g", 1, 0.0),
-                gps_alt=self._get_nested(data, "g", 2, 0.0),
-                gps_valid=data.get("v", 0),
-                satellites=data.get("s", 0),
-                voltage=self._get_nested(data, "p", 0, 0),
-                current=self._get_nested(data, "p", 1, 0),
-                power=self._get_nested(data, "p", 2, 0),
-                sun_sensor_x=data.get("sx", 0.0),
-                sun_sensor_y=data.get("sy", 0.0),
-                flags=data.get("f", 0),
-                solar_current=data.get("sol", self._get_nested(data, "sp", 1, 0)),
-                battery_soc=data.get("bat", 0),
-                # New OBC fields
-                battery_mv=data.get("b", 0),
-                solar_voltage_mv=self._get_nested(data, "sp", 0, 0),
-                solar_power_mw=self._get_nested(data, "sp", 2, 0),
-                energy_state=(data.get("f", 0) >> 5) & 0x07,
-                crc8=provided_crc,
-                _computed_crc=computed_crc,
-                _crc_matched=crc_matched,
-            )
+        # Step 6: Map to HC12Telemetry (always, even when CRC mismatches; is_valid
+        # reports the CRC result so callers can decide how to treat the packet).
+        telemetry = HC12Telemetry(
+            timestamp=data.get("ts", 0),
+            mission_phase=data.get("m", 0),
+            attitude_roll=self._get_nested(data, "a", 0, 0.0),
+            attitude_pitch=self._get_nested(data, "a", 1, 0.0),
+            attitude_yaw=self._get_nested(data, "a", 2, 0.0),
+            temperature=data.get("t", 0.0),
+            humidity=data.get("h", 0.0),
+            lux=data.get("l", 0.0),
+            gps_lat=self._get_nested(data, "g", 0, 0.0),
+            gps_lon=self._get_nested(data, "g", 1, 0.0),
+            gps_alt=self._get_nested(data, "g", 2, 0.0),
+            gps_valid=data.get("v", 0),
+            satellites=data.get("s", 0),
+            voltage=self._get_nested(data, "p", 0, 0),
+            current=self._get_nested(data, "p", 1, 0),
+            power=self._get_nested(data, "p", 2, 0),
+            sun_sensor_x=data.get("sx", 0.0),
+            sun_sensor_y=data.get("sy", 0.0),
+            flags=data.get("f", 0),
+            solar_current=data.get("sol", self._get_nested(data, "sp", 1, 0)),
+            battery_soc=data.get("bat", 0),
+            # New OBC fields
+            battery_mv=data.get("b", 0),
+            solar_voltage_mv=self._get_nested(data, "sp", 0, 0),
+            solar_power_mw=self._get_nested(data, "sp", 2, 0),
+            energy_state=(data.get("f", 0) >> 5) & 0x07,
+            crc8=provided_crc,
+            _computed_crc=computed_crc,
+            _crc_matched=crc_matched,
+        )
 
         return telemetry
 
