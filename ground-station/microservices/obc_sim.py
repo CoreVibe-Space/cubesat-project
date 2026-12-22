@@ -214,6 +214,8 @@ class OBCSimulator:
 
         while self._running and self._connected:
             try:
+                if self._socket is None:
+                    break
                 data = self._socket.recv(self.config.recv_buffer_size)
 
                 if not data:
@@ -296,7 +298,7 @@ class OBCSimulator:
 
     def _execute_command(self, command: str, params: dict) -> dict:
         """Execute a command and return the result."""
-        result = {"command": command, "status": "success", "data": {}}
+        result: Dict[str, Any] = {"command": command, "status": "success", "data": {}}
 
         try:
             if command == "set_state":

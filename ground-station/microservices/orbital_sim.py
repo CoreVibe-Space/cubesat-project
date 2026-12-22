@@ -387,6 +387,8 @@ class OrbitalSimulator:
 
         while self._running and self._connected:
             try:
+                if self._socket is None:
+                    break
                 data = self._socket.recv(self.config.recv_buffer_size)
 
                 if not data:

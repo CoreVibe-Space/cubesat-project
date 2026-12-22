@@ -11,7 +11,7 @@ import sys
 import time
 import threading
 from datetime import datetime
-from typing import Dict, Optional, List
+from typing import Any, Dict, Optional, List
 from dataclasses import dataclass
 
 try:
@@ -28,10 +28,10 @@ class ServiceInfo:
     """Information about a running service."""
 
     name: str
-    component_class: any
-    config_class: any
+    component_class: Any
+    config_class: Any
     thread: Optional[threading.Thread] = None
-    instance: Optional[object] = None
+    instance: Any = None
     running: bool = False
 
 
@@ -90,7 +90,7 @@ class ServiceManager:
 
         print(f"{LOG_COLORS['INFO']}All services stopped.{LOG_COLORS['RESET']}")
 
-    def register_service(self, name: str, component_class: any, config_class: any) -> None:
+    def register_service(self, name: str, component_class: Any, config_class: Any) -> None:
         """Register a service with the manager."""
         self._services[name] = ServiceInfo(
             name=name,
@@ -198,15 +198,17 @@ def setup_logging(verbose: bool = False) -> None:
 
 
 def import_services():
-    """Import service classes from microservices package."""
+    """Import the service classes managed by ServiceManager.
+
+    Viewers (``--viewer`` / ``--viewer3d``) are handled separately in ``main()``
+    because they own their own event loop / web server.
+    """
     try:
         from .config import (
             BrokerConfig,
             OBCConfig,
             OrbitalConfig,
             GroundStationConfig,
-            VisualizerConfig,
-            OrbitalVisualizerConfig,
         )
         from .comms_broker import CommsBroker
         from .obc_sim import OBCSimulator
@@ -218,15 +220,14 @@ def import_services():
             "obc": (OBCSimulator, OBCConfig),
             "orbital": (OrbitalSimulator, OrbitalConfig),
             "gs": (GroundStationServer, GroundStationConfig),
-            "viewer": (None, VisualizerConfig),
         }
     except ImportError as e:
         print(f"Error importing services: {e}")
         sys.exit(1)
 
 
-def main():
-    """Main entry point for the launcher."""
+def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser for the launcher."""
     parser = argparse.ArgumentParser(
         description="CubeSat HIL Microservices Launcher",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -249,7 +250,7 @@ Examples:
         "--viewer", action="store_true", help="Start the 2D orbital viewer (arcade)"
     )
     parser.add_argument(
-        "--viewer3d", action="store_true", help="Start the 3D orbital viewer (pyvista)"
+        "--viewer3d", action="store_true", help="Start the 3D orbital viewer (Plotly/Dash)"
     )
     parser.add_argument(
         "--viewer3d-port",
@@ -263,24 +264,12 @@ Examples:
         "--broker-host", type=str, default="127.0.0.1", help="Broker host (default: 127.0.0.1)"
     )
 
-    args = parser.parse_args()
+    return parser
 
-    if not any(
-        [args.all, args.broker, args.obc, args.orbital, args.gs, args.viewer, args.viewer3d]
-    ):
-        parser.print_help()
-        sys.exit(1)
 
-    setup_logging(args.verbose)
-    logger = logging.getLogger("launcher")
-
-    services = import_services()
-    manager = ServiceManager()
-
-    for name, (component_class, config_class) in services.items():
-        manager.register_service(name, component_class, config_class)
-
-    to_start = []
+def select_services(args: argparse.Namespace) -> List[str]:
+    """Return the service names selected by the parsed CLI arguments."""
+    to_start: List[str] = []
     if args.all:
         to_start = ["broker", "orbital", "obc", "gs"]
         if args.viewer3d:
@@ -300,6 +289,29 @@ Examples:
             to_start.append("viewer")
         if args.viewer3d:
             to_start.append("viewer3d")
+    return to_start
+
+
+def main(argv=None):
+    """Main entry point for the launcher."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if not any(
+        [args.all, args.broker, args.obc, args.orbital, args.gs, args.viewer, args.viewer3d]
+    ):
+        parser.print_help()
+        sys.exit(1)
+
+    setup_logging(args.verbose)
+
+    services = import_services()
+    manager = ServiceManager()
+
+    for name, (component_class, config_class) in services.items():
+        manager.register_service(name, component_class, config_class)
+
+    to_start = select_services(args)
 
     if "broker" in to_start:
         manager.start_service("broker", host="0.0.0.0", port=args.broker_port)

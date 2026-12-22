@@ -27,7 +27,7 @@ import logging
 import time
 import requests
 from datetime import datetime
-from typing import Optional, Dict, Any
+from typing import Callable, Optional, Dict, Any
 from dataclasses import dataclass
 import signal
 import sys
@@ -37,10 +37,13 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil"))
 
+_crc8: Optional[Callable[[bytes], int]] = None
 try:
-    from protocol_hc12 import _crc8
+    from protocol_hc12 import _crc8 as _hc12_crc8
+
+    _crc8 = _hc12_crc8
 except ImportError:
-    _crc8 = None
+    pass
 
 from config import (
     ComponentConfig,
@@ -352,6 +355,8 @@ class TelemetryBridge:
 
         while self._running and self._connected:
             try:
+                if self._socket is None:
+                    break
                 data = self._socket.recv(4096)
 
                 if not data:
@@ -421,7 +426,7 @@ class TelemetryBridge:
         hc12_packet = _convert_to_hc12_standalone(self, obc_data)
 
         # Build POST payload: HC12 packet + optional OBC battery for separate display
-        post_payload = {
+        post_payload: Dict[str, Any] = {
             "packet": hc12_packet,
             "obc_battery_soc": int(obc_data.get("obc_battery_soc", 0)),
             "is_real_hardware": bool(obc_data.get("is_real_hardware", False)),

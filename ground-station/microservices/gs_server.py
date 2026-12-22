@@ -225,6 +225,8 @@ class GroundStationServer:
 
         while self._running and self._connected:
             try:
+                if self._socket is None:
+                    break
                 data = self._socket.recv(self.config.recv_buffer_size)
 
                 if not data:
@@ -364,7 +366,12 @@ class GroundStationServer:
         return base_rssi + snr * 2
 
     def _calculate_elevation(self, orbital: dict) -> float:
-        """Calculate elevation angle to satellite."""
+        """Calculate elevation angle (degrees, 0 = horizon) to the satellite.
+
+        Geometry: gamma is the central angle between ground station and
+        satellite; r = R_earth + altitude. The elevation above the local
+        horizon is atan2(cos(gamma) - R_earth / r, sin(gamma)).
+        """
         gs_lat = 40.0
         gs_lon = -74.0
 
@@ -376,26 +383,17 @@ class GroundStationServer:
         lat2 = math.radians(sat_lat)
         dlon = math.radians(sat_lon - gs_lon)
 
-        slant_range = math.sqrt(
-            altitude**2
-            + SimulationConstants.EARTH_RADIUS_KM**2
-            - 2
-            * altitude
-            * SimulationConstants.EARTH_RADIUS_KM
-            * (math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(dlon))
+        cos_gamma = math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(
+            dlon
         )
+        cos_gamma = max(-1.0, min(1.0, cos_gamma))
+        sin_gamma = math.sqrt(max(0.0, 1.0 - cos_gamma * cos_gamma))
 
-        elevation = math.degrees(
-            math.asin(
-                (SimulationConstants.EARTH_RADIUS_KM / slant_range)
-                * (
-                    math.cos(math.radians(elevation if (elevation := 0) > -90 else -89))
-                    - SimulationConstants.EARTH_RADIUS_KM / slant_range
-                )
-            )
-        )
+        earth_radius = SimulationConstants.EARTH_RADIUS_KM
+        orbital_radius = earth_radius + altitude
+        elevation = math.degrees(math.atan2(cos_gamma - earth_radius / orbital_radius, sin_gamma))
 
-        return max(0, elevation)
+        return max(0.0, elevation)
 
     def _calculate_doppler(self, data: dict) -> float:
         """Calculate Doppler shift."""
