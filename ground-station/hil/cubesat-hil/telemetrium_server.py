@@ -744,7 +744,6 @@ def _register_routes(app: Any) -> None:
 
     @app.route("/api/response", methods=["POST"])
     def receive_response():
-        global _socketio
         data = request.get_json()
         if not data or "response" not in data:
             return jsonify({"status": "error", "message": "No response text provided"}), 400

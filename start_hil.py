@@ -12,14 +12,15 @@ import signal
 import argparse
 import socket
 from datetime import datetime
+from typing import IO, Optional, Tuple
 
 # Default Configuration
 DEFAULT_PORT = "/dev/cu.usbserial-1120"
 DEFAULT_LOG_DIR = "logs"
 DEFAULT_SERVER_PORT = 5000
 DEFAULT_VIEWER3D_PORT = 8050
-processes = []
-log_files = []
+processes: list[subprocess.Popen] = []
+log_files: list[IO[str]] = []
 
 
 def get_timestamp() -> str:
@@ -35,7 +36,7 @@ def ensure_log_dir(log_dir: str) -> None:
         print(f"\033[93m[WARN] Cannot create log dir '{log_dir}': {e}\033[0m")
 
 
-def open_log_file(log_dir: str, service_name: str) -> object:
+def open_log_file(log_dir: str, service_name: str) -> Tuple[Optional[IO[str]], Optional[str]]:
     """Open a log file for the given service. Returns file handle or None."""
     timestamp = get_timestamp()
     log_path = os.path.join(log_dir, f"{service_name}_{timestamp}.log")
