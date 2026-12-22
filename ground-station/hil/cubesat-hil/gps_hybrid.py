@@ -31,6 +31,11 @@ class CircularOrbit:
 
         self.earth_rotation_rate = 360.0 / 86164.0
 
+    @property
+    def orbital_period_min(self) -> float:
+        """Orbital period in minutes."""
+        return self.orbital_period_sec / 60.0
+
     def get_position(self, time_sec: float) -> tuple[float, float, float]:
         mean_anomaly = (2 * math.pi * time_sec) / self.orbital_period_sec
 
