@@ -23,18 +23,21 @@ DASHBOARD_DIR = Path(__file__).parent / "dashboard"
 
 app = Flask(__name__, static_folder=str(DASHBOARD_DIR / "static"))
 
+
 # CORS headers for all responses
 @app.after_request
 def add_cors_headers(response):
-    response.headers['Access-Control-Allow-Origin'] = '*'
-    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
     return response
 
+
 # Handle OPTIONS for preflight
-@app.route('/api/<path:path>', methods=['OPTIONS'])
+@app.route("/api/<path:path>", methods=["OPTIONS"])
 def cors_options(path):
-    return make_response('', 204)
+    return make_response("", 204)
+
 
 # Simulated state
 class SimState:
@@ -65,8 +68,10 @@ class SimState:
         self.packets_received = 0
         self.packets_valid = 0
 
+
 sim = SimState()
 lock = threading.Lock()
+
 
 def generate_telemetry():
     """Generate simulated telemetry values."""
@@ -74,7 +79,7 @@ def generate_telemetry():
         sim.time_offset += 1
         sim.packets_received += 1
         sim.packets_valid += 1
-        
+
         # Slowly vary attitude
         sim.pitch += random.uniform(-0.5, 0.5)
         sim.roll += random.uniform(-0.3, 0.3)
@@ -82,36 +87,36 @@ def generate_telemetry():
         sim.pitch = max(-15, min(15, sim.pitch))
         sim.roll = max(-20, min(20, sim.roll))
         sim.yaw = (sim.yaw + 360) % 360
-        
+
         # Slowly vary temperature
         sim.temp += random.uniform(-0.3, 0.4)
         sim.temp = max(15, min(45, sim.temp))
-        
+
         # Vary humidity
         sim.humidity += random.uniform(-1, 1.5)
         sim.humidity = max(30, min(70, sim.humidity))
-        
+
         # Vary voltage
         sim.vbus = 5.0 + random.uniform(-0.05, 0.1)
         sim.vbat = max(3.0, min(4.2, sim.vbat - random.uniform(0, 0.002)))
-        
+
         # Vary current
         sim.ibus = max(0, min(500, 150 + random.randint(-30, 50)))
         sim.isol = max(0, min(300, 180 + random.randint(-40, 60)))
-        
+
         # Slow orbit movement
         sim.lat += random.uniform(-0.0001, 0.00015)
         sim.lon += random.uniform(-0.0001, 0.00012)
         sim.alt += random.uniform(-50, 30)
-        
+
         # Sun sensor variation
         sim.sun_x = max(0, min(1, sim.sun_x + random.uniform(-0.05, 0.05)))
         sim.sun_y = max(0, min(1, sim.sun_y + random.uniform(-0.05, 0.05)))
-        
+
         # Mode transitions (rare)
         if random.random() < 0.01:
             sim.mode = (sim.mode + 1) % 6  # 0-5: BOOT..PAYLOAD
-        
+
         # Energy state from battery voltage (LiPo 1S thresholds)
         if sim.vbat >= 3.6:
             sim.energy = 0  # NOMINAL
@@ -121,19 +126,19 @@ def generate_telemetry():
             sim.energy = 2  # CRITICAL
         else:
             sim.energy = 3  # EMERGENCY
-        
+
         # Power bus = V * I
         sim.pbus = int(sim.vbus * sim.ibus)
         sim.sol_v = 6.5 + random.uniform(-0.3, 0.3)
         sim.sol_p = int(sim.sol_v * 1000 * sim.isol / 1000)  # mW
-        
+
         base_time = time.time()
-        
+
         # Build OBC-style flags byte (telemetry_task.c bit definitions):
         #   Bit 0: IMU_VALID, Bit 1: TEMP_VALID, Bit 2: HUMIDITY_VALID,
         #   Bit 3: LUX_VALID,  Bit 4: RTC_VALID, Bits 7:5: energy_state
         obc_flags = (sim.energy << 5) | 0x1F  # all sensors valid + energy
-        
+
         return {
             "timestamp": base_time,
             "flight_mode": sim.mode,
@@ -182,60 +187,72 @@ def generate_telemetry():
             "raw_packet": {"simulated": True},
         }
 
-@app.route('/')
-def index():
-    return send_from_directory(DASHBOARD_DIR, 'index.html')
 
-@app.route('/static/<path:filename>')
+@app.route("/")
+def index():
+    return send_from_directory(DASHBOARD_DIR, "index.html")
+
+
+@app.route("/static/<path:filename>")
 def static_files(filename):
     return send_from_directory(DASHBOARD_DIR / "static", filename)
 
-@app.route('/api/latest')
+
+@app.route("/api/latest")
 def latest():
     return jsonify(generate_telemetry())
 
-@app.route('/api/telemetry')
+
+@app.route("/api/telemetry")
 def telemetry():
     return jsonify([generate_telemetry()])
 
-@app.route('/api/responses', methods=['GET', 'DELETE'])
+
+@app.route("/api/responses", methods=["GET", "DELETE"])
 def responses():
     return jsonify([])
 
-@app.route('/api/command', methods=['POST'])
+
+@app.route("/api/command", methods=["POST"])
 def command():
     return jsonify({"status": "success", "message": "Demo mode - command logged"})
 
-@app.route('/api/health')
+
+@app.route("/api/health")
 def health():
     return jsonify({"status": "healthy", "mode": "demo"})
 
-@app.route('/api/metrics')
+
+@app.route("/api/metrics")
 def metrics():
     with lock:
-        return jsonify({
-            "packets_received": sim.packets_received,
-            "packets_stored": sim.packets_received,
-            "parser_total": sim.packets_received,
-            "parser_errors": 0,
-            "parser_crc_errors": 0,
-            "success_rate": 100.0,
-        })
+        return jsonify(
+            {
+                "packets_received": sim.packets_received,
+                "packets_stored": sim.packets_received,
+                "parser_total": sim.packets_received,
+                "parser_errors": 0,
+                "parser_crc_errors": 0,
+                "success_rate": 100.0,
+            }
+        )
+
 
 def main():
-    parser = argparse.ArgumentParser(description='Run dashboard demo server')
-    parser.add_argument('--port', type=int, default=5000, help='Port to listen on')
-    parser.add_argument('--host', default='127.0.0.1', help='Host to bind to')
+    parser = argparse.ArgumentParser(description="Run dashboard demo server")
+    parser.add_argument("--port", type=int, default=5000, help="Port to listen on")
+    parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
     args = parser.parse_args()
-    
+
     print(f"🚀 Starting Dashboard Demo Server")
     print(f"   URL: http://{args.host}:{args.port}")
     print(f"   Dashboard: http://{args.host}:{args.port}/")
     print(f"   Mode: SIMULATED TELEMETRY")
     print("")
     print("Press Ctrl+C to stop")
-    
+
     app.run(host=args.host, port=args.port, debug=False)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     main()

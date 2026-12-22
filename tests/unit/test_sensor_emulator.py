@@ -24,13 +24,21 @@ from unittest.mock import MagicMock, patch
 import sys
 import os
 
-SIM_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 
-                        'ground-station', 'simulation', 'cubesat-sim')
+SIM_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "ground-station",
+    "simulation",
+    "cubesat-sim",
+)
 sys.path.insert(0, SIM_PATH)
 
 from sensor_emulator import (
-    IMUData, MagData, SensorState, SensorNoise,
-    OrbitalPosition, SensorEmulator
+    IMUData,
+    MagData,
+    SensorState,
+    SensorNoise,
+    OrbitalPosition,
+    SensorEmulator,
 )
 
 
@@ -39,11 +47,7 @@ class TestIMUData:
 
     def test_default_creation(self):
         """IMUData should be creatable."""
-        data = IMUData(
-            ax=1.0, ay=2.0, az=3.0,
-            gx=0.1, gy=0.2, gz=0.3,
-            timestamp_us=1234567890
-        )
+        data = IMUData(ax=1.0, ay=2.0, az=3.0, gx=0.1, gy=0.2, gz=0.3, timestamp_us=1234567890)
 
         assert data.ax == 1.0
         assert data.ay == 2.0
@@ -55,11 +59,7 @@ class TestIMUData:
 
     def test_imu_values_can_be_negative(self):
         """IMU values should accept negative values."""
-        data = IMUData(
-            ax=-1.0, ay=-2.0, az=-9.81,
-            gx=-0.1, gy=-0.2, gz=-0.3,
-            timestamp_us=0
-        )
+        data = IMUData(ax=-1.0, ay=-2.0, az=-9.81, gx=-0.1, gy=-0.2, gz=-0.3, timestamp_us=0)
 
         assert data.ax == -1.0
         assert data.az == -9.81
@@ -96,12 +96,7 @@ class TestSensorState:
         mag = MagData(25.0, 0.0, 45.0, 1234)
 
         state = SensorState(
-            imu=imu,
-            mag=mag,
-            temp=25.0,
-            gps_lat=-34.6,
-            gps_lon=-58.4,
-            gps_alt=400.0
+            imu=imu, mag=mag, temp=25.0, gps_lat=-34.6, gps_lon=-58.4, gps_alt=400.0
         )
 
         assert state.imu.ax == 0.0
@@ -159,11 +154,7 @@ class TestOrbitalPositionInit:
 
     def test_custom_initialization(self):
         """OrbitalPosition should accept custom parameters."""
-        orbital = OrbitalPosition(
-            alt_km=500.0,
-            inclination_deg=45.0,
-            raan_deg=30.0
-        )
+        orbital = OrbitalPosition(alt_km=500.0, inclination_deg=45.0, raan_deg=30.0)
         assert orbital.alt_km == 500.0
 
     def test_period_increases_with_altitude(self):
@@ -247,15 +238,12 @@ class TestSensorEmulatorInit:
         assert emulator.add_noise is True
         assert emulator._running is False
         assert emulator._thread is None
-        assert hasattr(emulator, 'orbit')
+        assert hasattr(emulator, "orbit")
 
     def test_custom_initialization(self):
         """SensorEmulator should accept custom parameters."""
         emulator = SensorEmulator(
-            use_igrf=False,
-            add_noise=False,
-            orbit_alt_km=500.0,
-            orbit_inc_deg=45.0
+            use_igrf=False, add_noise=False, orbit_alt_km=500.0, orbit_inc_deg=45.0
         )
         assert emulator.add_noise is False
         assert emulator.orbit.alt_km == 500.0
@@ -263,9 +251,9 @@ class TestSensorEmulatorInit:
     def test_internal_state_created(self):
         """SensorEmulator should create internal state."""
         emulator = SensorEmulator()
-        assert hasattr(emulator, '_euler_rad')
-        assert hasattr(emulator, '_angular_rates')
-        assert hasattr(emulator, '_lock')
+        assert hasattr(emulator, "_euler_rad")
+        assert hasattr(emulator, "_angular_rates")
+        assert hasattr(emulator, "_lock")
         assert len(emulator._euler_rad) == 3
         assert len(emulator._angular_rates) == 3
 
@@ -427,10 +415,7 @@ class TestSensorEmulatorSetAttitude:
     def test_update_from_dynamics_updates_both(self):
         """update_from_dynamics should update both attitude and rates."""
         emulator = SensorEmulator()
-        emulator.update_from_dynamics(
-            np.array([0.5, 0.3, 0.2]),
-            np.array([0.1, 0.1, 0.1])
-        )
+        emulator.update_from_dynamics(np.array([0.5, 0.3, 0.2]), np.array([0.1, 0.1, 0.1]))
         np.testing.assert_allclose(emulator._euler_rad, [0.5, 0.3, 0.2])
         np.testing.assert_allclose(emulator._angular_rates, [0.1, 0.1, 0.1])
 

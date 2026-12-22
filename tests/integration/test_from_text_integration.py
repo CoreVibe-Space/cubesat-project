@@ -1,4 +1,5 @@
 """Integration tests for from_text validation end-to-end."""
+
 import warnings
 import sys
 import os
@@ -65,6 +66,7 @@ class TestFromTextValidationIntegration:
             assert "Roll" in str(val_warnings[0].message)
             # Check clamped value (in radians)
             import math
+
             assert abs(packet.attitude[0] - math.radians(180.0)) < 1e-6
 
     def test_attitude_pitch_clamped(self):
@@ -77,6 +79,7 @@ class TestFromTextValidationIntegration:
             assert len(val_warnings) == 1
             assert "Pitch" in str(val_warnings[0].message)
             import math
+
             assert abs(packet.attitude[1] - math.radians(-90.0)) < 1e-6
 
     def test_attitude_all_clamped_single_warning(self):

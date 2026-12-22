@@ -40,6 +40,7 @@ from thermal_model import OrbitalThermal, ThermalState, ThermalMetrics
 
 try:
     from sensor_emulator import SensorEmulator, IMUData, MagData
+
     _HAS_SENSOR_EMULATOR = True
 except ImportError:
     _HAS_SENSOR_EMULATOR = False
@@ -192,11 +193,23 @@ class TelemetryLogger:
             record["thermal_loss_W"] = round(thermal_loss_W, 4)
 
         if self.include_sensor_data and imu_data is not None:
-            record["imu_accel_m_s2"] = [round(imu_data.ax, 4), round(imu_data.ay, 4), round(imu_data.az, 4)]
-            record["imu_gyro_rad_s"] = [round(imu_data.gx, 5), round(imu_data.gy, 5), round(imu_data.gz, 5)]
+            record["imu_accel_m_s2"] = [
+                round(imu_data.ax, 4),
+                round(imu_data.ay, 4),
+                round(imu_data.az, 4),
+            ]
+            record["imu_gyro_rad_s"] = [
+                round(imu_data.gx, 5),
+                round(imu_data.gy, 5),
+                round(imu_data.gz, 5),
+            ]
 
         if self.include_sensor_data and mag_data is not None:
-            record["mag_body_ut"] = [round(mag_data.mx, 3), round(mag_data.my, 3), round(mag_data.mz, 3)]
+            record["mag_body_ut"] = [
+                round(mag_data.mx, 3),
+                round(mag_data.my, 3),
+                round(mag_data.mz, 3),
+            ]
 
         if self.include_sensor_data and temperature is not None:
             record["temperature_C"] = round(temperature, 2)
@@ -253,7 +266,9 @@ class HILSimulator:
         self.dynamics = AttitudeDynamics(ixx=IXX, iyy=IYY, izz=IZZ)
         self.orbit = CircularOrbit(alt_km=ORBIT_ALT_KM, inclination_deg=ORBIT_INC_DEG)
         self.power_system = OrbitalPower(orbit_alt_km=ORBIT_ALT_KM, orbit_inc_deg=ORBIT_INC_DEG)
-        self.thermal_system = OrbitalThermal(orbit_alt_km=ORBIT_ALT_KM, orbit_inc_deg=ORBIT_INC_DEG, beta_deg=beta_angle_deg)
+        self.thermal_system = OrbitalThermal(
+            orbit_alt_km=ORBIT_ALT_KM, orbit_inc_deg=ORBIT_INC_DEG, beta_deg=beta_angle_deg
+        )
 
         # Sensor emulator (optional)
         self.sensor_emulator: Optional[SensorEmulator] = None
@@ -295,7 +310,9 @@ class HILSimulator:
         print(f"[SIM] Initial euler: {e.tolist()} deg | rates: {w.tolist()} deg/s")
 
         # Telemetry logger
-        self.logger = TelemetryLogger(log_file, self.include_sensor_data_in_log) if log_file else None
+        self.logger = (
+            TelemetryLogger(log_file, self.include_sensor_data_in_log) if log_file else None
+        )
 
         # State
         self.t = 0.0
@@ -400,7 +417,10 @@ class HILSimulator:
 
         # 9. Update thermal system
         power_consumed = power_metrics.consumed_W
-        if power_metrics.power_state == PowerState.CRITICAL or power_metrics.power_state == PowerState.EMERGENCY:
+        if (
+            power_metrics.power_state == PowerState.CRITICAL
+            or power_metrics.power_state == PowerState.EMERGENCY
+        ):
             power_consumed += 0.5
         thermal_metrics = self.thermal_system.update(
             t_s=self.t,
@@ -424,8 +444,17 @@ class HILSimulator:
 
         if self.logger and self._loop_count % 2 == 0:  # log at 10 Hz
             self.logger.log(
-                self.t, e_deg, w_deg, rw_torque, mtq_dipole, B_body, lat, lon,
-                imu_data=imu_data, mag_data=mag_data, temperature=temperature,
+                self.t,
+                e_deg,
+                w_deg,
+                rw_torque,
+                mtq_dipole,
+                B_body,
+                lat,
+                lon,
+                imu_data=imu_data,
+                mag_data=mag_data,
+                temperature=temperature,
                 power_soc=power_metrics.battery_soc,
                 power_state=power_metrics.power_state.value,
                 power_generated_W=power_metrics.generated_W,

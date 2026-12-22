@@ -46,16 +46,16 @@ class Component:
     """Thermal properties of a CubeSat component."""
 
     THERMAL_PROPERTIES = {
-            "battery": {
-                "mass_kg": 0.1,
-                "heat_capacity_J_K": 150.0,
-                "emissivity": 0.9,
-                "absorption": 0.3,
-                "min_temp_C": 0.0,
-                "max_temp_C": 50.0,
-                "nominal_min_C": 15.0,
-                "nominal_max_C": 40.0,
-            },
+        "battery": {
+            "mass_kg": 0.1,
+            "heat_capacity_J_K": 150.0,
+            "emissivity": 0.9,
+            "absorption": 0.3,
+            "min_temp_C": 0.0,
+            "max_temp_C": 50.0,
+            "nominal_min_C": 15.0,
+            "nominal_max_C": 40.0,
+        },
         "electronics": {
             "mass_kg": 0.15,
             "heat_capacity_J_K": 200.0,
@@ -99,17 +99,19 @@ class Component:
     ):
         self.name = name
         props = self.THERMAL_PROPERTIES.get(name, self.THERMAL_PROPERTIES["electronics"])
-        
+
         self.mass_kg = mass_kg if mass_kg is not None else props["mass_kg"]
-        self.heat_capacity_J_K = heat_capacity_J_K if heat_capacity_J_K is not None else props["heat_capacity_J_K"]
+        self.heat_capacity_J_K = (
+            heat_capacity_J_K if heat_capacity_J_K is not None else props["heat_capacity_J_K"]
+        )
         self.emissivity = emissivity if emissivity is not None else props["emissivity"]
         self.absorption = absorption if absorption is not None else props["absorption"]
-        
+
         self.min_temp_C = props["min_temp_C"]
         self.max_temp_C = props["max_temp_C"]
         self.nominal_min_C = props["nominal_min_C"]
         self.nominal_max_C = props["nominal_max_C"]
-        
+
         self._temperature_C = initial_temp_C
 
     @property
@@ -134,7 +136,7 @@ class Component:
 class ThermalModel:
     """
     Thermal model for 1U CubeSat in orbital environment.
-    
+
     Simulates:
       - Solar heating (direct + albedo)
       - Radiative cooling to deep space
@@ -156,17 +158,17 @@ class ThermalModel:
     ):
         self.area_m2 = area_m2
         self.mass_kg = mass_kg
-        
+
         self.components = {
             "battery": Component("battery", initial_temp_C=initial_temp_C),
             "electronics": Component("electronics", initial_temp_C=initial_temp_C),
             "solar_panels": Component("solar_panels", initial_temp_C=initial_temp_C),
             "structure": Component("structure", initial_temp_C=initial_temp_C),
         }
-        
+
         self.orbit_alt_km = orbit_alt_km
         self._orbit_period_s = self._compute_orbit_period()
-        
+
         self._in_sun = True
         self._sun_angle_deg = 0.0
 
@@ -178,12 +180,12 @@ class ThermalModel:
     def get_orbit_phase(self, t_s: float) -> bool:
         """
         Determine if satellite is in sun or eclipse.
-        
+
         Simplified model: ~35 min sun, ~35 min eclipse for 400km LEO.
         """
         period = self._orbit_period_s
         phase = (t_s % period) / period
-        
+
         eclipse_fraction = 0.4
         return bool(phase < (1.0 - eclipse_fraction))
 
@@ -200,15 +202,15 @@ class ThermalModel:
     ) -> tuple[float, float]:
         """
         Compute heat gain and loss.
-        
+
         Returns:
             (heat_gain_W, heat_loss_W)
         """
         component = self.components["structure"]
-        
+
         heat_gain = 0.0
         heat_loss = 0.0
-        
+
         if in_sun:
             cos_angle = max(0, np.cos(np.radians(sun_angle_deg)))
             absorbed = component.absorption * self.area_m2 * self.SOLAR_CONSTANT * cos_angle
@@ -216,14 +218,16 @@ class ThermalModel:
             heat_gain = absorbed + albedo_absorbed
         else:
             heat_gain = component.absorption * self.area_m2 * self.ALBEDO_FLUX * 0.1
-        
+
         T_k = component.temperature_C + 273.15
         T_space_k = self.SPACE_TEMP_K
-        radiative = component.emissivity * self.STEFAN_BOLTZMANN * self.area_m2 * (T_k**4 - T_space_k**4)
+        radiative = (
+            component.emissivity * self.STEFAN_BOLTZMANN * self.area_m2 * (T_k**4 - T_space_k**4)
+        )
         heat_loss = max(0, radiative)
-        
+
         heat_gain += power_consumed_W * 0.3
-        
+
         return heat_gain, heat_loss
 
     def update(
@@ -236,28 +240,26 @@ class ThermalModel:
     ) -> ThermalMetrics:
         """
         Update thermal state for one time step.
-        
+
         Args:
             t_s: elapsed time [seconds]
             in_sun: whether satellite is in sunlight
             sun_angle_deg: angle to sun [degrees]
             power_consumed_W: power consumed by components [W]
             dt_s: time step [seconds]
-            
+
         Returns:
             ThermalMetrics with current thermal state
         """
-        heat_gain, heat_loss = self.compute_heat_balance(
-            in_sun, sun_angle_deg, power_consumed_W
-        )
-        
+        heat_gain, heat_loss = self.compute_heat_balance(in_sun, sun_angle_deg, power_consumed_W)
+
         net_heat = heat_gain - heat_loss
-        
+
         structure = self.components["structure"]
         temp_change = (net_heat * dt_s) / structure.heat_capacity_J_K
         new_temp = structure.temperature_C + temp_change
         structure.temperature_C = np.clip(new_temp, -100.0, 120.0)
-        
+
         for name, comp in self.components.items():
             if name != "structure":
                 conduction = 0.1 * (structure.temperature_C - comp.temperature_C)
@@ -266,15 +268,15 @@ class ThermalModel:
                     comp.min_temp_C - 20,
                     comp.max_temp_C + 20,
                 )
-        
+
         if power_consumed_W > 1.0:
             self.components["electronics"].temperature_C += power_consumed_W * 0.01 * dt_s
             self.components["battery"].temperature_C += power_consumed_W * 0.005 * dt_s
-        
+
         component_temps = {name: c.temperature_C for name, c in self.components.items()}
-        
+
         overall_state = structure.get_state()
-        
+
         return ThermalMetrics(
             temperature_C=structure.temperature_C,
             state=overall_state,
@@ -303,19 +305,19 @@ class OrbitalThermal:
     def get_sun_exposure(self, t_s: float) -> tuple[bool, float]:
         """
         Determine sun exposure and angle based on orbital position.
-        
+
         Returns:
             (in_sun: bool, sun_angle_deg: float)
         """
         period = self._orbit_period_s
         orbit_phase = (t_s % period) / period
-        
+
         eclipse_fraction = 0.4
         in_sun = bool(orbit_phase < (1.0 - eclipse_fraction))
-        
+
         beta_rad = np.radians(self.beta_deg)
         sun_angle = abs(np.degrees(np.arccos(np.cos(beta_rad) * np.cos(orbit_phase * 2 * np.pi))))
-        
+
         return in_sun, sun_angle
 
     def update(
@@ -328,7 +330,7 @@ class OrbitalThermal:
         Update thermal state based on orbital position.
         """
         in_sun, sun_angle = self.get_sun_exposure(t_s)
-        
+
         return self.thermal.update(
             t_s=t_s,
             in_sun=in_sun,

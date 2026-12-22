@@ -35,7 +35,7 @@ import os
 
 # Add parent and HIL paths for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'hil', 'cubesat-hil'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil"))
 
 try:
     from protocol_hc12 import _crc8
@@ -109,29 +109,30 @@ DEFAULTS = {
 # CANONICAL TRANSFORMATION (telemetry-flow-fix)
 # ========================================
 
+
 def transform_to_canonical(data: Dict[str, Any]) -> Dict[str, Any]:
     """Transform telemetry to canonical format.
-    
+
     All telemetry passes through this single function (unified data path).
-    
+
     Canonical fields:
     - mission_phase: flight mode (canonical name)
     - attitude_deg: attitude in degrees (converted from rad if needed)
     - timestamp_ms: preserved from source
-    
+
     Args:
         data: Raw telemetry from OBC, Simulator, or HIL
-        
+
     Returns:
         Canonical telemetry dictionary
     """
     result = {}
-    
+
     # 1. Field name mapping (flight_mode → mission_phase, mode → mission_phase)
     for source_field, canonical_field in CANONICAL_FIELD_MAP.items():
         if source_field in data:
             value = data[source_field]
-            
+
             # Special handling for attitude (rad → deg)
             if "attitude" in canonical_field and "deg" not in canonical_field:
                 # Convert attitude_rad arrays
@@ -139,25 +140,25 @@ def transform_to_canonical(data: Dict[str, Any]) -> Dict[str, Any]:
                     value = [v * RAD_TO_DEG for v in value]
                 else:
                     value = value * RAD_TO_DEG if value else 0.0
-            
+
             result[canonical_field] = value
-    
+
     # 2. Handle flight_mode specially (string → canonical)
     if "flight_mode" in data:
         result["mission_phase"] = data["flight_mode"]
-    
+
     # 2b. Handle obc_state (realtime_hil format) → mission_phase
     if "obc_state" in data:
         result["mission_phase"] = data["obc_state"]
-    
+
     # 3. Handle mode (HIL) specially - map to mission_phase
     if "mode" in data:
         result["mission_phase"] = data["mode"]
-    
+
     # 3b. Handle attitude_deg - already in degrees, copy directly
     if "attitude_deg" in data:
         result["attitude_deg"] = data["attitude_deg"]
-    
+
     # 4. Handle attitude_rad specially (convert full array)
     if "attitude_rad" in data:
         att_rad = data["attitude_rad"]
@@ -169,31 +170,37 @@ def transform_to_canonical(data: Dict[str, Any]) -> Dict[str, Any]:
             ]
         elif att_rad:
             result["attitude_deg"] = [att_rad * RAD_TO_DEG, 0, 0]
-    
+
     # 5. Timestamp: preserve from source if available
     if "timestamp_ms" in data:
         result["timestamp_ms"] = data["timestamp_ms"]
-    
+
     # 6. Preserve canonical mission_phase if already in data
     if "mission_phase" in data:
         result["mission_phase"] = data["mission_phase"]
-    
+
     # 7. Apply defaults for missing critical fields (only if NOT already set)
     if "mission_phase" not in result:
         # Neither flight_mode, mode, nor canonical in data
         if "flight_mode" not in data and "mode" not in data:
             result["mission_phase"] = DEFAULTS.get("mission_phase", "UNKNOWN")
-    
+
     # 8. Copy remaining fields directly
     for key, value in data.items():
-        if key not in CANONICAL_FIELD_MAP and key not in result and key != "flight_mode" and key != "mode":
+        if (
+            key not in CANONICAL_FIELD_MAP
+            and key not in result
+            and key != "flight_mode"
+            and key != "mode"
+        ):
             result[key] = value
-    
+
     return result
 
 
 class OBCState:
     """OBC state to flight mode mapping."""
+
     BOOT = 0
     SAFE = 1
     DETUMBLE = 2
@@ -205,27 +212,27 @@ class OBCState:
 @dataclass
 class TelemetryBridge:
     """Bridge that forwards OBC telemetry to dashboard server."""
-    
+
     broker_host: str = "127.0.0.1"
     broker_port: int = 5555
     dashboard_url: str = DEFAULT_DASHBOARD_URL
     update_interval: float = 1.0
-    
+
     _socket: Optional[socket.socket] = None
     _running: bool = False
     _connected: bool = False
     _last_telemetry: float = 0
     _start_time: float = 0
-    
+
     def __post_init__(self):
         self._start_time = time.time()
         self.logger = logging.getLogger("telemetry_bridge")
-    
+
     def connect(self) -> bool:
         """Connect to the message broker."""
         attempts = 0
         max_attempts = 10
-        
+
         while attempts < max_attempts:
             try:
                 self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -233,29 +240,29 @@ class TelemetryBridge:
                 # Enable TCP keepalive to detect dead connections
                 self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 self._socket.connect((self.broker_host, self.broker_port))
-                
+
                 self._connected = True
                 self._running = True
-                
+
                 self._register()
                 self._subscribe_topics()
-                
+
                 self.logger.info(f"Connected to broker at {self.broker_host}:{self.broker_port}")
                 return True
-                
+
             except Exception as e:
                 self.logger.warning(f"Connection attempt {attempts + 1} failed: {e}")
                 attempts += 1
                 time.sleep(2.0)
-        
+
         self.logger.error("Failed to connect to broker")
         return False
-    
+
     def disconnect(self) -> None:
         """Disconnect from broker."""
         self._running = False
         self._connected = False
-        
+
         if self._socket:
             try:
                 self._deregister()
@@ -263,9 +270,9 @@ class TelemetryBridge:
             except Exception:
                 pass
             self._socket = None
-        
+
         self.logger.info("Disconnected from broker")
-    
+
     def _register(self) -> None:
         """Register with the broker."""
         message = {
@@ -276,7 +283,7 @@ class TelemetryBridge:
             "timestamp": datetime.now().isoformat(),
         }
         self._send_message(message)
-    
+
     def _deregister(self) -> None:
         """Deregister from broker."""
         message = {
@@ -284,15 +291,15 @@ class TelemetryBridge:
             "component_name": "telemetry_bridge",
         }
         self._send_message(message)
-    
+
     def _subscribe_topics(self) -> None:
         """Subscribe to telemetry topics."""
         topics = [
-            Topics.TELEMETRY.value, 
+            Topics.TELEMETRY.value,
             b"hil" if isinstance(Topics.TELEMETRY.value, bytes) else "hil",
-            Topics.COMMAND_RESPONSES.value
+            Topics.COMMAND_RESPONSES.value,
         ]
-        
+
         for topic in topics:
             message = {
                 "type": MessageType.SUBSCRIBE.value,
@@ -300,12 +307,12 @@ class TelemetryBridge:
             }
             self._send_message(message)
             time.sleep(0.1)
-    
+
     def _send_message(self, message: dict) -> bool:
         """Send message to broker."""
         if not self._socket or not self._connected:
             return False
-        
+
         try:
             raw = json.dumps(message, default=str).encode("utf-8") + MESSAGE_DELIMITER
             self._socket.sendall(raw)
@@ -314,12 +321,12 @@ class TelemetryBridge:
             self.logger.error(f"Failed to send message: {e}")
             self._connected = False
             return False
-    
+
     def run(self) -> None:
         """Main execution loop with auto-reconnect."""
         self._running = True
         self.logger.info("Telemetry Bridge starting...")
-        
+
         while self._running:
             try:
                 if not self._connected:
@@ -327,46 +334,46 @@ class TelemetryBridge:
                         self.logger.warning("Retrying connection in 5s...")
                         time.sleep(5)
                         continue
-                
+
                 self._receive_loop()
-                
+
             except KeyboardInterrupt:
                 self._running = False
             except Exception as e:
                 self.logger.error(f"Main loop error: {e}")
                 self._connected = False
                 time.sleep(2)
-        
+
         self.disconnect()
-    
+
     def _receive_loop(self) -> None:
         """Receive and forward telemetry."""
         buffer = b""
-        
+
         while self._running and self._connected:
             try:
                 data = self._socket.recv(4096)
-                
+
                 if not data:
                     break
-                
+
                 buffer += data
-                
+
                 while MESSAGE_DELIMITER in buffer:
                     message, buffer = buffer.split(MESSAGE_DELIMITER, 1)
                     self._process_message(message)
-                    
+
             except socket.timeout:
                 continue
             except Exception as e:
                 self.logger.debug(f"Receive error: {e}")
                 break
-        
+
         self._connected = False
-    
+
     def _process_message(self, raw_message: bytes) -> None:
         """Process broker message and forward to dashboard.
-        
+
         IMPORTANT: All telemetry now uses single unified transformation path.
         Uses transform_to_canonical() for consistent field naming and units.
         """
@@ -374,15 +381,15 @@ class TelemetryBridge:
             message = json.loads(raw_message.decode("utf-8"))
             msg_type = message.get("type")
             topic = message.get("topic", "")
-            
+
             # Respond to heartbeats from broker to stay connected
             if msg_type == MessageType.HEARTBEAT.value:
                 self._send_message({"type": MessageType.HEARTBEAT.value})
                 return
-            
+
             if msg_type == MessageType.PUBLISH.value and topic == Topics.TELEMETRY.value:
                 data = message.get("data", {})
-                
+
                 # Always use real OBC telemetry data, not the full data dict.
                 # The full dict contains top-level roll/pitch/yaw and missing fields
                 # that would fall back to defaults (temp=20.0, hum=50.0, etc.)
@@ -390,11 +397,11 @@ class TelemetryBridge:
                 if real_data:
                     source_data = real_data
                     source_data["is_real_hardware"] = True
-                    
+
                     # Use unified canonical transformation
                     canonical_data = transform_to_canonical(source_data)
                     self._forward_to_dashboard(canonical_data)
-                
+
             elif msg_type == MessageType.PUBLISH.value and topic in ["hil", b"hil"]:
                 data = message.get("data", {})
                 real_data = data.get("real")
@@ -412,17 +419,17 @@ class TelemetryBridge:
         """Convert OBC telemetry to HC-12 format and forward."""
         # Convert OBC format to HC-12 JSON format
         hc12_packet = _convert_to_hc12_standalone(self, obc_data)
-        
+
         # Build POST payload: HC12 packet + optional OBC battery for separate display
         post_payload = {
             "packet": hc12_packet,
             "obc_battery_soc": int(obc_data.get("obc_battery_soc", 0)),
-            "is_real_hardware": bool(obc_data.get("is_real_hardware", False))
+            "is_real_hardware": bool(obc_data.get("is_real_hardware", False)),
         }
         obc_bat = obc_data.get("obc_battery_soc", 0)
         if obc_bat > 0:
             post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100
-        
+
         # POST to dashboard server
         try:
             response = requests.post(
@@ -430,27 +437,27 @@ class TelemetryBridge:
                 json=post_payload,
                 timeout=5.0,
             )
-            
+
             if response.status_code == 200:
                 self.logger.debug(f"Forwarded: ts={obc_data.get('uptime', 0):.0f}")
             else:
                 self.logger.warning(f"Dashboard error: {response.status_code}")
-                
+
         except requests.exceptions.ConnectionError:
             self.logger.debug("Dashboard server not available")
         except Exception as e:
             self.logger.warning(f"Forward error: {e}")
-    
+
     def _forward_hil_to_dashboard(self, hil_data: Dict[str, Any]) -> None:
         """Convert HIL telemetry to HC-12 format and forward.
-        
+
         Data is already canonical (from transform_to_canonical).
         Uses canonical field names directly — no legacy fallbacks.
         """
         if _crc8 is None:
             self.logger.error("CRC8 function not available, cannot forward HIL")
             return
-        
+
         packet_data = {
             "ts": hil_data.get("timestamp_ms", 0),
             "m": hil_data.get("mission_phase", "UNKNOWN"),
@@ -476,18 +483,18 @@ class TelemetryBridge:
             "sol": hil_data.get("solar_mA", 0),
             "bat": int(hil_data.get("battery_soc", 0) * 100),
         }
-        
-        json_str = json.dumps(packet_data, separators=(',', ':'))
-        crc = _crc8(json_str.encode('ascii'))
-        packet_data["c"] = format(crc, '02X')
+
+        json_str = json.dumps(packet_data, separators=(",", ":"))
+        crc = _crc8(json_str.encode("ascii"))
+        packet_data["c"] = format(crc, "02X")
         hc12_packet = f"[JSON]{json.dumps(packet_data, separators=(',', ':'))}"
-        
+
         # Include OBC battery if available (for separate display alongside sim value)
         post_payload = {"packet": hc12_packet}
         obc_bat = hil_data.get("obc_battery_soc", 0)
         if obc_bat > 0:
             post_payload["obc_battery_soc"] = round(obc_bat * 100)  # float 0-1 → int 0-100
-        
+
         try:
             response = requests.post(
                 f"{self.dashboard_url}/api/telemetry",
@@ -506,131 +513,134 @@ class TelemetryBridge:
 
 # Standalone function for OBC → HC12 conversion
 def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
-        """Convert OBC telemetry to HC-12 JSON string format.
-        
-        Data is already canonical (from transform_to_canonical).
-        Uses canonical field names directly — no legacy fallbacks.
-        Per telemetry-flow-fix spec: single transformation path.
-        """
-        # Import CRC8 from HIL protocol module
-        import sys
-        import os
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'hil', 'cubesat-hil'))
-        from protocol_hc12 import _crc8
-        
-        # Timestamp: canonical field
-        timestamp_ms = obc_data.get("timestamp_ms",
-            int((time.time() - self._start_time) * 1000) % (86400 * 1000))
-        
-        # Mission phase: canonical field (may be string → convert to int for HC-12)
-        mission_phase_raw = obc_data.get("mission_phase", "UNKNOWN")
-        if isinstance(mission_phase_raw, str):
-            state_map = {
-                "boot": OBCState.BOOT,
-                "safe": OBCState.SAFE,
-                "detumble": OBCState.DETUMBLE,
-                "nominal": OBCState.NOMINAL,
-                "critical": OBCState.CRITICAL,
-                "off": OBCState.OFF,
-                "UNKNOWN": OBCState.BOOT,
-            }
-            mission_phase = state_map.get(mission_phase_raw.lower(), OBCState.BOOT)
-        else:
-            mission_phase = mission_phase_raw
-        
-        # Attitude: canonical field (already in degrees)
-        attitude = obc_data.get("attitude_deg", [0.0, 0.0, 0.0])
-        
-        # Temperature: canonical field
-        temperature = obc_data.get("temperature", 20.0)
-        
-        # Humidity: canonical field (simulated if missing)
-        humidity = obc_data.get("humidity", 50.0 + 10.0 * (temperature - 20.0))
-        
-        # Sun sensor: canonical fields
-        sun_x = obc_data.get("sun_x", 0.5)
-        sun_y = obc_data.get("sun_y", 0.5)
-        
-        # Lux (from sun sensor intensity)
-        lux = sun_x * 100000
-        
-        # Power: canonical fields (voltage in mV, current in mA)
-        voltage = int(obc_data.get("bus_voltage", 3300))
-        current = int(obc_data.get("current", 500))
-        power = int(obc_data.get("power", voltage * current // 1000))
-        
-        # Flags (bit mask)
-        flags = 0
-        if obc_data.get("imu_valid", False): flags |= 0x01  # IMU valid
-        if temperature > 0: flags |= 0x02  # temp valid
-        flags |= 0x10  # RTC valid (simulated)
-        
-        # GPS
-        gps_lat = obc_data.get("latitude", 0.0)
-        gps_lon = obc_data.get("longitude", 0.0)
-        gps_alt = obc_data.get("altitude", 0.0)
-        gps_fix = 1 if obc_data.get("gps_fix", False) else 0
-        satellites = 0
-        
-        # Build packet without CRC
-        packet_data = {
-            "ts": timestamp_ms,
-            "m": mission_phase,
-            "a": attitude,
-            "t": round(temperature, 1),
-            "h": round(humidity, 1),
-            "l": round(lux, 0),
-            "g": [gps_lat, gps_lon, gps_alt],
-            "v": gps_fix,
-            "s": satellites,
-            "p": [int(voltage), int(current), power],
-            "sx": round(sun_x, 2),
-            "sy": round(sun_y, 2),
-            "f": flags,
-            "sol": obc_data.get("solar_mA", 0),
-            "bat": int(obc_data.get("battery_soc", 0) * 100),
+    """Convert OBC telemetry to HC-12 JSON string format.
+
+    Data is already canonical (from transform_to_canonical).
+    Uses canonical field names directly — no legacy fallbacks.
+    Per telemetry-flow-fix spec: single transformation path.
+    """
+    # Import CRC8 from HIL protocol module
+    import sys
+    import os
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil"))
+    from protocol_hc12 import _crc8
+
+    # Timestamp: canonical field
+    timestamp_ms = obc_data.get(
+        "timestamp_ms", int((time.time() - self._start_time) * 1000) % (86400 * 1000)
+    )
+
+    # Mission phase: canonical field (may be string → convert to int for HC-12)
+    mission_phase_raw = obc_data.get("mission_phase", "UNKNOWN")
+    if isinstance(mission_phase_raw, str):
+        state_map = {
+            "boot": OBCState.BOOT,
+            "safe": OBCState.SAFE,
+            "detumble": OBCState.DETUMBLE,
+            "nominal": OBCState.NOMINAL,
+            "critical": OBCState.CRITICAL,
+            "off": OBCState.OFF,
+            "UNKNOWN": OBCState.BOOT,
         }
-        
-        # Serialize to JSON string (no spaces, matches protocol parser)
-        json_str = json.dumps(packet_data, separators=(',', ':'))
-        
-        # Compute CRC8 over the JSON data
-        crc = _crc8(json_str.encode('ascii'))
-        
-        # Add CRC to packet
-        packet_data["c"] = format(crc, '02X')
-        
-        return f"[JSON]{json.dumps(packet_data, separators=(',', ':'))}"
+        mission_phase = state_map.get(mission_phase_raw.lower(), OBCState.BOOT)
+    else:
+        mission_phase = mission_phase_raw
+
+    # Attitude: canonical field (already in degrees)
+    attitude = obc_data.get("attitude_deg", [0.0, 0.0, 0.0])
+
+    # Temperature: canonical field
+    temperature = obc_data.get("temperature", 20.0)
+
+    # Humidity: canonical field (simulated if missing)
+    humidity = obc_data.get("humidity", 50.0 + 10.0 * (temperature - 20.0))
+
+    # Sun sensor: canonical fields
+    sun_x = obc_data.get("sun_x", 0.5)
+    sun_y = obc_data.get("sun_y", 0.5)
+
+    # Lux (from sun sensor intensity)
+    lux = sun_x * 100000
+
+    # Power: canonical fields (voltage in mV, current in mA)
+    voltage = int(obc_data.get("bus_voltage", 3300))
+    current = int(obc_data.get("current", 500))
+    power = int(obc_data.get("power", voltage * current // 1000))
+
+    # Flags (bit mask)
+    flags = 0
+    if obc_data.get("imu_valid", False):
+        flags |= 0x01  # IMU valid
+    if temperature > 0:
+        flags |= 0x02  # temp valid
+    flags |= 0x10  # RTC valid (simulated)
+
+    # GPS
+    gps_lat = obc_data.get("latitude", 0.0)
+    gps_lon = obc_data.get("longitude", 0.0)
+    gps_alt = obc_data.get("altitude", 0.0)
+    gps_fix = 1 if obc_data.get("gps_fix", False) else 0
+    satellites = 0
+
+    # Build packet without CRC
+    packet_data = {
+        "ts": timestamp_ms,
+        "m": mission_phase,
+        "a": attitude,
+        "t": round(temperature, 1),
+        "h": round(humidity, 1),
+        "l": round(lux, 0),
+        "g": [gps_lat, gps_lon, gps_alt],
+        "v": gps_fix,
+        "s": satellites,
+        "p": [int(voltage), int(current), power],
+        "sx": round(sun_x, 2),
+        "sy": round(sun_y, 2),
+        "f": flags,
+        "sol": obc_data.get("solar_mA", 0),
+        "bat": int(obc_data.get("battery_soc", 0) * 100),
+    }
+
+    # Serialize to JSON string (no spaces, matches protocol parser)
+    json_str = json.dumps(packet_data, separators=(",", ":"))
+
+    # Compute CRC8 over the JSON data
+    crc = _crc8(json_str.encode("ascii"))
+
+    # Add CRC to packet
+    packet_data["c"] = format(crc, "02X")
+
+    return f"[JSON]{json.dumps(packet_data, separators=(',', ':'))}"
 
 
 def main():
     """Run the telemetry bridge."""
     import argparse
-    
+
     parser = argparse.ArgumentParser(description="Telemetry Bridge")
     parser.add_argument("--broker", default="127.0.0.1", help="Broker host")
     parser.add_argument("--broker-port", type=int, default=5555, help="Broker port")
     parser.add_argument("--dashboard", default=DEFAULT_DASHBOARD_URL, help="Dashboard URL")
     args = parser.parse_args()
-    
+
     logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+        level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     )
-    
+
     bridge = TelemetryBridge(
         broker_host=args.broker,
         broker_port=args.broker_port,
         dashboard_url=args.dashboard,
     )
-    
+
     def signal_handler(sig, frame):
         bridge.logger.info("Interrupt received, shutting down gracefully...")
         bridge._running = False
 
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
-    
+
     try:
         bridge.run()
     except KeyboardInterrupt:

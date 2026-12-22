@@ -159,7 +159,7 @@ class TestOrbitalPower:
             metrics = orbital.update(t_s=t, beta_deg=30, temperature_C=25, dt_s=60)
             soc_values.append(metrics.battery_soc)
 
-        soc_changes = [soc_values[i+1] - soc_values[i] for i in range(len(soc_values)-1)]
+        soc_changes = [soc_values[i + 1] - soc_values[i] for i in range(len(soc_values) - 1)]
         assert any(c > 0 for c in soc_changes) or any(c < 0 for c in soc_changes)
 
 
@@ -172,7 +172,7 @@ class TestIntegration:
         soc_start = metrics_start.battery_soc
 
         for t in np.linspace(0, period, 100):
-            orbital.update(t_s=t, beta_deg=30, temperature_C=25, dt_s=period/100)
+            orbital.update(t_s=t, beta_deg=30, temperature_C=25, dt_s=period / 100)
 
         metrics_end = orbital.update(t_s=period, beta_deg=30, temperature_C=25, dt_s=1.0)
         soc_end = metrics_end.battery_soc

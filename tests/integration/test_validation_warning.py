@@ -1,4 +1,5 @@
 """Tests for ValidationWarning class."""
+
 import warnings
 import sys
 import os

@@ -6,7 +6,7 @@ Includes Tier 3 Dashboard UI served at / or /dashboard.
 
 This module provides:
 1. Flask-SocketIO app setup
-2. POST/GET /api/telemetry endpoints  
+2. POST/GET /api/telemetry endpoints
 3. WebSocket event handling for real-time updates
 4. Integration with HC12Parser
 5. Dashboard static file serving
@@ -19,6 +19,7 @@ Dependencies:
     flask>=2.0
     flask-socketio>=5.0 (optional for WebSocket)
 """
+
 import argparse
 import logging
 import threading
@@ -29,22 +30,19 @@ from collections import deque
 # Import HC12 Parser
 import sys
 import os
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil")
-)
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil"))
 from protocol_hc12 import HC12Parser, HC12Telemetry
 
 import socket
 import json
 import time
 
-
 # Configure logging
 logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] telemetrium: %(message)s'
+    level=logging.INFO, format="%(asctime)s [%(levelname)s] telemetrium: %(message)s"
 )
-logger = logging.getLogger('telemetrium')
+logger = logging.getLogger("telemetrium")
 
 
 # Try to import Flask and optional SocketIO
@@ -53,6 +51,7 @@ FLASK_SOCKETIO_AVAILABLE = False
 
 try:
     from flask import Flask, request, jsonify
+
     FLASK_AVAILABLE = True
 except ImportError:
     Flask = None
@@ -61,6 +60,7 @@ except ImportError:
 
 try:
     from flask_socketio import SocketIO
+
     FLASK_SOCKETIO_AVAILABLE = True
 except ImportError:
     SocketIO = None
@@ -69,29 +69,29 @@ except ImportError:
 @dataclass
 class TelemetryStore:
     """In-memory telemetry storage with circular buffer."""
-    
+
     max_size: int = 1000
     _buffer: deque = field(default_factory=lambda: deque(maxlen=1000))
-    
+
     def add(self, telemetry: HC12Telemetry) -> None:
         """Add telemetry to buffer."""
         self._buffer.append(telemetry.to_dict())
-    
+
     def get_all(self) -> list:
         """Get all telemetry as list."""
         return list(self._buffer)
-    
+
     def clear(self) -> None:
         """Clear buffer."""
         self._buffer.clear()
-    
+
     def __len__(self) -> int:
         return len(self._buffer)
 
 
 class TelemetryServer:
     """Telemetry server with Flask-SocketIO integration.
-    
+
     Handles:
     - HC12 packet parsing via HC12Parser
     - In-memory storage of telemetry
@@ -99,36 +99,32 @@ class TelemetryServer:
     - Parser metrics tracking
     - GPS fallback from orbital propagator (when OBC GPS invalid)
     """
-    
+
     def __init__(self, max_telemetry: int = 1000):
         """Initialize server.
-        
+
         Args:
             max_telemetry: Maximum telemetry entries to store
         """
         self._parser = HC12Parser()
         self._store = TelemetryStore(max_size=max_telemetry)
         self._lock = threading.Lock()
-        
+
         # Metrics
         self._packets_received: int = 0
         self._packets_stored: int = 0
-        
+
         # Broker connection
         self._broker_socket = None
         self._broker_connected = False
         self._broker_host = "127.0.0.1"
         self._broker_port = 5555
-        
+
         # GPS Fallback: Store last orbital state from propagator
-        self._last_orbital_state = {
-            "latitude": 0.0,
-            "longitude": 0.0,
-            "altitude": 400.0
-        }
+        self._last_orbital_state = {"latitude": 0.0, "longitude": 0.0, "altitude": 400.0}
         self._orbital_lock = threading.Lock()
         self._orbital_thread_running = True
-        
+
         # Last GPS response from OBC command
         self._last_gps_response = {
             "lat": 0.0,
@@ -137,23 +133,23 @@ class TelemetryServer:
             "valid": 0,
             "sats": 0,
             "hdop": 0.0,
-            "timestamp": 0
+            "timestamp": 0,
         }
         self._gps_response_lock = threading.Lock()
-        
+
         # Command responses storage (for polling fallback)
         self._responses = []
         self._responses_lock = threading.Lock()
-        
+
         logger.info("TelemetryServer initialized")
-        
+
         # Connect to broker FIRST, then start orbital thread
         self._connect_to_broker()
-        
+
         # Start thread to receive orbital_state from broker (AFTER connecting)
         self._orbital_thread = threading.Thread(target=self._receive_orbital_state, daemon=True)
         self._orbital_thread.start()
-    
+
     def _receive_orbital_state(self):
         """Background thread to receive orbital_state and command_responses from broker.
 
@@ -163,6 +159,7 @@ class TelemetryServer:
         send_command() can re-establish the connection.
         """
         import time
+
         buffer = b""
         _last_hb = time.monotonic()
         _hb_interval = 30.0  # send heartbeat every 30s to stay alive
@@ -185,7 +182,7 @@ class TelemetryServer:
                                         self._last_orbital_state = {
                                             "latitude": odata.get("latitude", 0.0),
                                             "longitude": odata.get("longitude", 0.0),
-                                            "altitude": odata.get("altitude", 400.0)
+                                            "altitude": odata.get("altitude", 400.0),
                                         }
                                 elif topic_str == "orbital_propagator":
                                     # Orbital propagator publishes orbital_state to this topic
@@ -194,12 +191,16 @@ class TelemetryServer:
                                         self._last_orbital_state = {
                                             "latitude": odata.get("latitude", 0.0),
                                             "longitude": odata.get("longitude", 0.0),
-                                            "altitude": odata.get("altitude", 400.0)
+                                            "altitude": odata.get("altitude", 400.0),
                                         }
                                 elif topic_str == "command_responses":
                                     response = msg.get("data", "")
                                     if response:
-                                        response_str = response.decode() if isinstance(response, bytes) else response
+                                        response_str = (
+                                            response.decode()
+                                            if isinstance(response, bytes)
+                                            else response
+                                        )
                                         logger.info(f"Response from broker: {response_str[:50]}")
                                         self.add_command_response(response_str)
                                 elif topic_str == "telemetry":
@@ -307,12 +308,14 @@ class TelemetryServer:
                 self._store.add(telemetry)
                 # Ensure OBC battery is set if provided
                 if real.get("obc_battery_soc", 0) > 0:
-                    self._store._buffer[-1]['obc_battery_soc'] = int(real.get("obc_battery_soc") * 100)
+                    self._store._buffer[-1]["obc_battery_soc"] = int(
+                        real.get("obc_battery_soc") * 100
+                    )
                 self._packets_stored += 1
             self._packets_received += 1
 
             if _socketio is not None:
-                _socketio.emit('telemetry', telemetry.to_dict())
+                _socketio.emit("telemetry", telemetry.to_dict())
 
             logger.debug(
                 f"Broker telemetry stored and emitted: mode={telemetry.mission_phase}, "
@@ -328,17 +331,17 @@ class TelemetryServer:
         try:
             self._broker_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self._broker_socket.connect((self._broker_host, self._broker_port))
-            
+
             # Register with broker
             reg_msg = {"type": "REGISTER", "component_type": "dashboard_server"}
             self._broker_socket.send(json.dumps(reg_msg).encode() + b"\n")
-            
+
             # Subscribe to topics we want to receive
             # orbital_propagator is the topic used by the orbital propagator microservice
             for topic in ["telemetry", "orbital_state", "orbital_propagator", "command_responses"]:
                 sub_msg = {"type": "SUBSCRIBE", "topic": topic}
                 self._broker_socket.send(json.dumps(sub_msg).encode() + b"\n")
-            
+
             self._broker_connected = True
             logger.info(f"Connected to broker at {self._broker_host}:{self._broker_port}")
         except Exception as e:
@@ -349,14 +352,10 @@ class TelemetryServer:
         """Publish a command to the broker."""
         if not self._broker_connected:
             self._connect_to_broker()
-            
+
         if self._broker_connected:
             try:
-                msg = {
-                    "type": "PUBLISH",
-                    "topic": "commands",
-                    "data": command
-                }
+                msg = {"type": "PUBLISH", "topic": "commands", "data": command}
                 self._broker_socket.send(json.dumps(msg).encode() + b"\n")
                 logger.info(f"Command published: {command}")
                 return True
@@ -364,56 +363,58 @@ class TelemetryServer:
                 logger.error(f"Failed to publish command: {e}")
                 self._broker_connected = False
         return False
-    
+
     @property
     def parser(self) -> HC12Parser:
         """Get the HC12 parser instance."""
         return self._parser
-    
-    def process_packet(self, packet: str, obc_battery_soc: int = 0) -> tuple[Optional[HC12Telemetry], str]:
+
+    def process_packet(
+        self, packet: str, obc_battery_soc: int = 0
+    ) -> tuple[Optional[HC12Telemetry], str]:
         """Process a telemetry packet.
-        
+
         Args:
             packet: Raw HC12 packet string
             obc_battery_soc: Optional OBC battery SoC (0-100) from real hardware,
                             for separate display alongside simulated value.
-            
+
         Returns:
             Tuple of (telemetry or None, status message)
         """
         self._packets_received += 1
-        
+
         # Parse with HC12Parser
         telemetry = self._parser.parse(packet)
-        
+
         if telemetry is None:
             return None, "parse_error"
-        
+
         # Store telemetry
         with self._lock:
             self._store.add(telemetry)
             # Add OBC battery to stored dict if present
             if obc_battery_soc > 0:
-                self._store._buffer[-1]['obc_battery_soc'] = obc_battery_soc
+                self._store._buffer[-1]["obc_battery_soc"] = obc_battery_soc
             self._packets_stored += 1
-        
+
         # Return appropriate status based on CRC
         if telemetry.is_valid:
             return telemetry, "success"
         else:
             return telemetry, "crc_invalid"
-    
+
     def get_telemetry(self) -> list:
         """Get all stored telemetry."""
         with self._lock:
             return self._store.get_all()
-    
+
     def get_latest_with_gps_fallback(self) -> Optional[dict]:
         """Get latest telemetry with GPS fallback from propagator.
-        
+
         If OBC GPS is invalid (gps_valid=0), adds propagator GPS coordinates
         for display purposes. Original OBC telemetry is NOT modified.
-        
+
         Returns:
             Latest telemetry dict with additional gps_source and gps_propagator_* fields
         """
@@ -422,17 +423,17 @@ class TelemetryServer:
             if not all_telemetry:
                 return None
             telemetry = all_telemetry[-1]
-        
+
         # Make a copy to avoid modifying stored data
         result = dict(telemetry)
-        
+
         # Check GPS sources in order: OBC telemetry > GPS command response > propagator
         gps_valid = telemetry.get("gps_valid", 0)
-        
+
         # Try GPS response from OBC command (most recent)
         with self._gps_response_lock:
             gps_resp = dict(self._last_gps_response)
-        
+
         if gps_resp.get("valid", 0) > 0:
             result["gps_source"] = "obc"
             result["gps_lat"] = gps_resp.get("lat", 0)
@@ -450,21 +451,21 @@ class TelemetryServer:
             result["gps_propagator_lat"] = self._last_orbital_state.get("latitude", -34.6)
             result["gps_propagator_lon"] = self._last_orbital_state.get("longitude", -58.4)
             result["gps_propagator_alt"] = self._last_orbital_state.get("altitude", 400.0)
-        
+
         return result
-    
+
     def get_metrics(self) -> dict:
         """Get server metrics."""
         parser_metrics = self._parser.get_metrics()
         return {
-            'packets_received': self._packets_received,
-            'packets_stored': self._packets_stored,
-            'parser_total': parser_metrics.get('total_packets', 0),
-            'parser_errors': parser_metrics.get('parse_errors', 0),
-            'parser_crc_errors': parser_metrics.get('crc_errors', 0),
-            'success_rate': parser_metrics.get('success_rate', 0),
+            "packets_received": self._packets_received,
+            "packets_stored": self._packets_stored,
+            "parser_total": parser_metrics.get("total_packets", 0),
+            "parser_errors": parser_metrics.get("parse_errors", 0),
+            "parser_crc_errors": parser_metrics.get("crc_errors", 0),
+            "success_rate": parser_metrics.get("success_rate", 0),
         }
-    
+
     def add_command_response(self, response: str):
         """Add a command response to the storage (skip duplicates)."""
         with self._responses_lock:
@@ -475,7 +476,7 @@ class TelemetryServer:
             # Keep only last 50 responses (increased from 10)
             if len(self._responses) > 50:
                 self._responses = self._responses[-50:]
-        
+
         # Parse GPS response: "[CMD] GPS: v=1 lat=-34.78049 lon=-58.28809 alt=15.9 s=7 hdop=1.4"
         # or "CMD GPS: v=1 lat=..."
         response_clean = response.replace("[CMD] ", "").replace("[GPS] ", "")
@@ -497,13 +498,16 @@ class TelemetryServer:
                     elif part.startswith("hdop="):
                         gps_data["hdop"] = float(part[5:])
                 import time
+
                 gps_data["timestamp"] = time.time()
                 with self._gps_response_lock:
                     self._last_gps_response = gps_data
-                logger.info(f"GPS response stored: v={gps_data['valid']} lat={gps_data['lat']} lon={gps_data['lon']}")
+                logger.info(
+                    f"GPS response stored: v={gps_data['valid']} lat={gps_data['lat']} lon={gps_data['lon']}"
+                )
             except Exception as e:
                 logger.warning(f"Failed to parse GPS response: {e}")
-    
+
     def get_command_responses(self) -> list:
         """Get all stored command responses."""
         with self._responses_lock:
@@ -516,69 +520,71 @@ class TelemetryServer:
 
 
 # Global server instance
-_server: Optional['TelemetryServer'] = None
+_server: Optional["TelemetryServer"] = None
 _flask_app: Any = None
 _socketio: Any = None
 
 
 def create_app():
     """Create and configure Flask application.
-    
+
     Returns:
         Configured Flask app (with SocketIO if available)
     """
     global _server, _flask_app, _socketio
-    
+
     if not FLASK_AVAILABLE:
         raise ImportError("Flask not available. Install: pip install flask")
-    
-    _flask_app = Flask(__name__, static_folder='dashboard/static')
-    _flask_app.config['SECRET_KEY'] = 'telemetry-secret-key'
-    _flask_app.config['MAX_CONTENT_LENGTH'] = 16 * 1024  # 16KB max
-    
+
+    _flask_app = Flask(__name__, static_folder="dashboard/static")
+    _flask_app.config["SECRET_KEY"] = "telemetry-secret-key"
+    _flask_app.config["MAX_CONTENT_LENGTH"] = 16 * 1024  # 16KB max
+
     # Initialize socketio if available
     if FLASK_SOCKETIO_AVAILABLE:
         _socketio = SocketIO(_flask_app, cors_allowed_origins="*")
     else:
         _socketio = None
         logger.warning("Flask-SocketIO not available - WebSocket disabled")
-    
+
     # Initialize server
     _server = TelemetryServer()
-    
+
     # Register routes
     _register_routes(_flask_app)
-    
+
     logger.info("Flask app created (socketio=" + str(FLASK_SOCKETIO_AVAILABLE) + ")")
     return _flask_app
 
 
 def _register_routes(app: Any) -> None:
     """Register Flask routes."""
-    
+
     # Dashboard static serving
-    @app.route('/dashboard')
-    @app.route('/dashboard/')
-    @app.route('/index.html')
+    @app.route("/dashboard")
+    @app.route("/dashboard/")
+    @app.route("/index.html")
     def dashboard():
         """Serve dashboard HTML."""
         import os
-        dashboard_dir = os.path.join(os.path.dirname(__file__), 'dashboard')
-        index_path = os.path.join(dashboard_dir, 'index.html')
-        return app.send_static_file(index_path.replace('/static', '/dashboard/static'))
-    
-    @app.route('/')
+
+        dashboard_dir = os.path.join(os.path.dirname(__file__), "dashboard")
+        index_path = os.path.join(dashboard_dir, "index.html")
+        return app.send_static_file(index_path.replace("/static", "/dashboard/static"))
+
+    @app.route("/")
     def index():
         """Root - serve dashboard or redirect."""
         import os
-        dashboard_dir = os.path.join(os.path.dirname(__file__), 'dashboard')
-        index_path = os.path.join(dashboard_dir, 'index.html')
-        
+
+        dashboard_dir = os.path.join(os.path.dirname(__file__), "dashboard")
+        index_path = os.path.join(dashboard_dir, "index.html")
+
         if os.path.exists(index_path):
-            with open(index_path, 'r') as f:
-                return f.read(), 200, {'Content-Type': 'text/html'}
+            with open(index_path, "r") as f:
+                return f.read(), 200, {"Content-Type": "text/html"}
         else:
-            return '''
+            return """
             <html>
             <head><title>CubeSat Telemetry</title></head>
             <body>
@@ -586,41 +592,43 @@ def _register_routes(app: Any) -> None:
             <p>Server running. API at <a href="/api/telemetry">/api/telemetry</a></p>
             </body>
             </html>
-            '''
-    
-    @app.route('/static/<path:filename>')
+            """
+
+    @app.route("/static/<path:filename>")
     def static_files(filename):
         """Serve dashboard static files."""
         import os
-        dashboard_dir = os.path.join(os.path.dirname(__file__), 'dashboard')
-        static_dir = os.path.join(dashboard_dir, 'static')
+
+        dashboard_dir = os.path.join(os.path.dirname(__file__), "dashboard")
+        static_dir = os.path.join(dashboard_dir, "static")
         file_path = os.path.join(static_dir, filename)
-        
+
         if os.path.exists(file_path):
             # Determine content type
             from flask import send_file
+
             ext = os.path.splitext(file_path)[1].lower()
             mimetypes = {
-                '.css': 'text/css',
-                '.js': 'application/javascript',
-                '.html': 'text/html',
+                ".css": "text/css",
+                ".js": "application/javascript",
+                ".html": "text/html",
             }
-            return send_file(file_path, mimetype=mimetypes.get(ext, 'text/plain'))
-        return 'Not Found', 404
-    
-    @app.route('/api/telemetry', methods=['GET'])
+            return send_file(file_path, mimetype=mimetypes.get(ext, "text/plain"))
+        return "Not Found", 404
+
+    @app.route("/api/telemetry", methods=["GET"])
     def get_telemetry():
         """GET - Return stored telemetry as JSON list."""
         if _server is None:
-            return jsonify({'error': 'Server not initialized'}), 500
-        
+            return jsonify({"error": "Server not initialized"}), 500
+
         telemetry = _server.get_telemetry()
         return jsonify(telemetry)
-    
-    @app.route('/api/telemetry', methods=['POST'])
+
+    @app.route("/api/telemetry", methods=["POST"])
     def post_telemetry():
         """POST - Receive telemetry packet.
-        
+
         Accepts HC12 packet as JSON: {"packet": "[JSON] {ts:...,m:...,...}"}
         Optionally accepts obc_battery_soc: OBC battery percentage (0-100)
         for separate display alongside simulated value.
@@ -628,185 +636,192 @@ def _register_routes(app: Any) -> None:
         Returns JSON with status.
         """
         if _server is None:
-            return jsonify({'error': 'Server not initialized'}), 500
-        
+            return jsonify({"error": "Server not initialized"}), 500
+
         # Try to parse as JSON (spec format) or raw text (fallback)
         raw_body = request.get_data(as_text=True)
-        
+
         # Try JSON first
-        packet = ''
+        packet = ""
         obc_battery_soc = 0
         is_real_hardware = False
         try:
             import json
+
             data = json.loads(raw_body)
             if isinstance(data, dict):
-                packet = data.get('packet', '')
-                obc_battery_soc = int(data.get('obc_battery_soc', 0))
-                is_real_hardware = bool(data.get('is_real_hardware', False))
+                packet = data.get("packet", "")
+                obc_battery_soc = int(data.get("obc_battery_soc", 0))
+                is_real_hardware = bool(data.get("is_real_hardware", False))
         except (json.JSONDecodeError, UnicodeDecodeError):
             # Fallback: raw text body
             packet = raw_body
-        
+
         if not packet:
-            return jsonify({'error': 'Empty packet'}), 400
-            
+            return jsonify({"error": "Empty packet"}), 400
+
         # Parse and store
         telemetry, status = _server.process_packet(packet, obc_battery_soc=obc_battery_soc)
-        
+
         if telemetry is None:
-            return jsonify({
-                'status': 'error',
-                'message': 'Failed to parse packet',
-            }), 400
-        
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "message": "Failed to parse packet",
+                    }
+                ),
+                400,
+            )
+
         # Update the stored packet with receive time and real hardware flag
         with _server._lock:
-            _server._store._buffer[-1]['is_real_hardware'] = is_real_hardware
-            _server._store._buffer[-1]['received_at'] = time.time()
-            
+            _server._store._buffer[-1]["is_real_hardware"] = is_real_hardware
+            _server._store._buffer[-1]["received_at"] = time.time()
+
         # Broadcast via WebSocket if available
         if _socketio is not None:
-            _socketio.emit('telemetry', _server._store._buffer[-1])
-        
+            _socketio.emit("telemetry", _server._store._buffer[-1])
+
         # Return status
         response = {
-            'status': 'ok',
-            'message': status,
-            'timestamp': telemetry.timestamp,
+            "status": "ok",
+            "message": status,
+            "timestamp": telemetry.timestamp,
         }
-        
-        if status == 'crc_invalid':
+
+        if status == "crc_invalid":
             return jsonify(response), 400
-        
+
         return jsonify(response)
-    
-    @app.route('/api/command', methods=['POST'])
+
+    @app.route("/api/command", methods=["POST"])
     def send_cmd():
         data = request.get_json()
-        if not data or 'command' not in data:
+        if not data or "command" not in data:
             return jsonify({"status": "error", "message": "No command provided"}), 400
-            
-        command = data['command']
-        
+
+        command = data["command"]
+
         if _server is None:
             return jsonify({"status": "error", "message": "Server not initialized"}), 503
-            
+
         success = _server.send_command(command)
-        
+
         if success:
             return jsonify({"status": "success", "command": command})
         else:
             return jsonify({"status": "error", "message": "Failed to send command to broker"}), 500
-    
-    @app.route('/api/responses', methods=['GET', 'DELETE'])
+
+    @app.route("/api/responses", methods=["GET", "DELETE"])
     def handle_responses():
         """GET - Return stored command responses (for polling fallback).
-        
+
         Optional query param: ?since=INDEX to get only responses from that index onward.
         Returns empty array if since >= len(responses).
-        
+
         DELETE - Clear all stored responses.
         """
         if _server is None:
-            return jsonify({'error': 'Server not initialized'}), 503
-        
-        if request.method == 'DELETE':
+            return jsonify({"error": "Server not initialized"}), 503
+
+        if request.method == "DELETE":
             _server.clear_command_responses()
-            return jsonify({'status': 'cleared'})
-        
+            return jsonify({"status": "cleared"})
+
         # GET method continues here
         responses = _server.get_command_responses()
-        
+
         # Support ?since=INDEX to return only new responses
-        since = request.args.get('since', default=None, type=int)
+        since = request.args.get("since", default=None, type=int)
         if since is not None and since >= 0:
             if since < len(responses):
                 responses = responses[since:]
             else:
                 responses = []  # Index out of range, nothing new
-        
+
         return jsonify(responses)
-    
-    @app.route('/api/response', methods=['POST'])
+
+    @app.route("/api/response", methods=["POST"])
     def receive_response():
         global _socketio
         data = request.get_json()
-        if not data or 'response' not in data:
+        if not data or "response" not in data:
             return jsonify({"status": "error", "message": "No response text provided"}), 400
-            
-        text = data['response']
+
+        text = data["response"]
         logger.info(f"OBC Response: {text}")
-        
+
         # Store response for polling fallback
         if _server:
             _server.add_command_response(text)
-        
+
         # Broadcast to all web clients
         if _socketio is not None:
             logger.info(f"Emitting command_response via SocketIO: {text[:30]}...")
-            _socketio.emit('command_response', {'text': text})
+            _socketio.emit("command_response", {"text": text})
         else:
             logger.warning("Cannot emit command_response: _socketio is None at runtime")
-            
+
         return jsonify({"status": "success"})
 
-    @app.route('/api/metrics', methods=['GET'])
+    @app.route("/api/metrics", methods=["GET"])
     def get_metrics():
         """GET - Return server metrics."""
         if _server is None:
-            return jsonify({'error': 'Server not initialized'}), 500
-        
+            return jsonify({"error": "Server not initialized"}), 500
+
         metrics = _server.get_metrics()
         return jsonify(metrics)
-    
-    @app.route('/api/health', methods=['GET'])
+
+    @app.route("/api/health", methods=["GET"])
     def health_check():
         """GET - Health check endpoint."""
-        return jsonify({'status': 'healthy'})
-    
-    @app.route('/api/latest', methods=['GET'])
+        return jsonify({"status": "healthy"})
+
+    @app.route("/api/latest", methods=["GET"])
     def get_latest():
         """GET - Return latest telemetry packet with GPS fallback.
-        
+
         If OBC GPS is invalid, adds propagator GPS coordinates for display.
         Original OBC telemetry is NOT modified.
         """
         if _server is None:
-            return jsonify({'error': 'Server not initialized'}), 500
-        
+            return jsonify({"error": "Server not initialized"}), 500
+
         # Get latest with GPS fallback from propagator
         telemetry = _server.get_latest_with_gps_fallback()
         if telemetry:
             return jsonify(telemetry)
-        return jsonify({'error': 'No telemetry'})
-    
+        return jsonify({"error": "No telemetry"})
+
     # WebSocket event handlers (if SocketIO available)
     if _socketio is not None:
-        @_socketio.on('connect')
+
+        @_socketio.on("connect")
         def handle_connect():
             """Handle client connection."""
             logger.info("Client connected via WebSocket")
-        
-        @_socketio.on('disconnect')
+
+        @_socketio.on("disconnect")
         def handle_disconnect():
             """Handle client disconnection."""
             logger.info("Client disconnected via WebSocket")
-        
-        @_socketio.on('request_telemetry')
+
+        @_socketio.on("request_telemetry")
         def handle_request_telemetry():
             """Handle client requesting current telemetry with GPS fallback."""
             if _server:
                 telemetry = _server.get_telemetry()
-                
+
                 # Limit to last 10 packets only
                 telemetry = telemetry[-10:] if len(telemetry) > 10 else telemetry
-                
+
                 # Add GPS fallback to each packet in the batch
                 last_orbital = None
                 with _server._orbital_lock:
                     last_orbital = dict(_server._last_orbital_state)
-                
+
                 for packet in telemetry:
                     if packet.get("gps_valid", 0) == 0 and last_orbital:
                         packet["gps_source"] = "propagator"
@@ -815,8 +830,8 @@ def _register_routes(app: Any) -> None:
                         packet["gps_propagator_alt"] = last_orbital["altitude"]
                     else:
                         packet["gps_source"] = "obc"
-                
-                _socketio.emit('telemetry_batch', telemetry)
+
+                _socketio.emit("telemetry_batch", telemetry)
 
 
 DEFAULT_PORT = 5000
@@ -852,28 +867,34 @@ def main(argv=None):
     socket.getfqdn = fast_getfqdn
     logger.info(f"Starting Telemetry Server on http://0.0.0.0:{port}")
     app = create_app()
-    
+
     import signal
     import sys
-    
+
     def signal_handler(sig, frame):
         logger.info("Interrupt received, shutting down gracefully...")
         sys.exit(0)
-        
+
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
-    
+
     try:
         if _socketio and FLASK_SOCKETIO_AVAILABLE:
             # debug=False prevents Flask restart loop that loses telemetry data
-            _socketio.run(app, host='0.0.0.0', port=port, debug=False, 
-                         use_reloader=False, allow_unsafe_werkzeug=True)
+            _socketio.run(
+                app,
+                host="0.0.0.0",
+                port=port,
+                debug=False,
+                use_reloader=False,
+                allow_unsafe_werkzeug=True,
+            )
         else:
             logger.warning("Running without WebSocket support")
-            app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
+            app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)
     except KeyboardInterrupt:
         pass
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

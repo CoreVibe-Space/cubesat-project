@@ -11,6 +11,7 @@ from typing import Dict, List
 
 class Topics(Enum):
     """Available message topics for inter-component communication."""
+
     TELEMETRY = "telemetry"
     COMMANDS = "commands"
     ORBITAL_STATE = "orbital_state"
@@ -23,6 +24,7 @@ class Topics(Enum):
 @dataclass
 class BrokerConfig:
     """Configuration for the message broker (comms_broker.py)."""
+
     host: str = "0.0.0.0"
     port: int = 5555
     max_connections: int = 50
@@ -36,6 +38,7 @@ class BrokerConfig:
 @dataclass
 class ComponentConfig:
     """Base configuration for microservices components."""
+
     broker_host: str = "127.0.0.1"
     broker_port: int = 5555
     component_name: str = "unknown"
@@ -48,6 +51,7 @@ class ComponentConfig:
 @dataclass
 class OBCConfig(ComponentConfig):
     """Configuration specific to OBC simulator."""
+
     component_name: str = "obc_sim"
     telemetry_interval: float = 1.0
     sensor_interval: float = 0.1
@@ -56,6 +60,7 @@ class OBCConfig(ComponentConfig):
 @dataclass
 class OrbitalConfig(ComponentConfig):
     """Configuration specific to orbital propagator."""
+
     component_name: str = "orbital_sim"
     orbital_port: int = 5556
     update_interval: float = 1.0
@@ -66,6 +71,7 @@ class OrbitalConfig(ComponentConfig):
 @dataclass
 class GroundStationConfig(ComponentConfig):
     """Configuration specific to ground station server."""
+
     component_name: str = "gs_server"
     gs_port: int = 5557
     stats_interval: float = 5.0
@@ -76,6 +82,7 @@ class GroundStationConfig(ComponentConfig):
 @dataclass
 class VisualizerConfig(ComponentConfig):
     """Configuration for the 3D visualizer."""
+
     component_name: str = "visualizer_3d"
     update_fps: int = 20
     earth_radius: float = 6371000.0
@@ -85,6 +92,7 @@ class VisualizerConfig(ComponentConfig):
 @dataclass
 class OrbitalVisualizerConfig(ComponentConfig):
     """Configuration for the 2D orbital visualizer."""
+
     component_name: str = "orbital_visualizer"
     update_fps: int = 30
     earth_radius: float = 6371000.0
@@ -92,9 +100,11 @@ class OrbitalVisualizerConfig(ComponentConfig):
     window_width: int = 1200
     window_height: int = 800
 
+
 @dataclass
 class OrbitalVisualizer3DConfig(ComponentConfig):
     """Configuration for the 3D orbital visualizer."""
+
     component_name: str = "orbital_visualizer_3d"
     update_fps: int = 30
     earth_radius: float = 6371000.0
@@ -104,6 +114,7 @@ class OrbitalVisualizer3DConfig(ComponentConfig):
 
 class MessageFormat(Enum):
     """Message format types."""
+
     JSON = "json"
     BINARY = "binary"
     PROTOBUF = "protobuf"
@@ -111,6 +122,7 @@ class MessageFormat(Enum):
 
 class MessageType(Enum):
     """Message type identifiers."""
+
     REGISTER = "REGISTER"
     DEREGISTER = "DEREGISTER"
     SUBSCRIBE = "SUBSCRIBE"
@@ -126,6 +138,7 @@ class MessageType(Enum):
 @dataclass
 class NetworkConstants:
     """Network-related constants."""
+
     DEFAULT_TCP_BACKLOG: int = 5
     KEEPALIVE_PROBE_COUNT: int = 3
     KEEPALIVE_PROBE_INTERVAL: int = 5
@@ -137,6 +150,7 @@ class NetworkConstants:
 @dataclass
 class SimulationConstants:
     """Constants for simulation parameters."""
+
     EARTH_RADIUS_KM: float = 6371.0
     EARTH_MU: float = 398600.4418
     DEFAULT_ALTITUDE_KM: float = 400.0
@@ -147,6 +161,7 @@ class SimulationConstants:
 @dataclass
 class LoggingConfig:
     """Logging configuration for microservices."""
+
     log_format: str = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     date_format: str = "%Y-%m-%d %H:%M:%S"
     default_level: str = "INFO"

@@ -6,14 +6,17 @@ Validates:
 3. OBC path: battery_soc (float 0-1) → bat (int 0-100)
 4. Default to 0 when battery_soc is absent
 """
+
 import pytest
 import sys
 import os
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "microservices"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "hil", "cubesat-hil"))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "microservices")
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "hil", "cubesat-hil")
+)
 
 
 class TestCanonicalFieldMap:
@@ -22,12 +25,14 @@ class TestCanonicalFieldMap:
     def test_battery_soc_identity_mapping(self):
         """CANONICAL_FIELD_MAP should map battery_soc → battery_soc."""
         from telemetry_bridge import CANONICAL_FIELD_MAP
+
         assert "battery_soc" in CANONICAL_FIELD_MAP
         assert CANONICAL_FIELD_MAP["battery_soc"] == "battery_soc"
 
     def test_transform_to_canonical_passes_battery_soc(self):
         """transform_to_canonical() should pass through battery_soc."""
         from telemetry_bridge import transform_to_canonical
+
         result = transform_to_canonical({"battery_soc": 0.85})
         assert "battery_soc" in result
         assert result["battery_soc"] == 0.85
@@ -35,6 +40,7 @@ class TestCanonicalFieldMap:
     def test_transform_to_canonical_no_battery_soc(self):
         """transform_to_canonical() should work without battery_soc."""
         from telemetry_bridge import transform_to_canonical
+
         result = transform_to_canonical({"temperature": 25.0})
         assert "battery_soc" not in result
 
@@ -95,21 +101,35 @@ class TestHILPathForwarding:
         bridge = MockBridge()
 
         # bat=0 from battery_soc=0.0
-        hc12_0 = _convert_to_hc12_standalone(bridge, {
-            "battery_soc": 0.0, "timestamp_ms": 1,
-            "mission_phase": 3, "attitude_deg": [0, 0, 0],
-            "temperature": 25.0, "bus_voltage": 3300,
-            "current": 500, "power": 1650,
-        })
+        hc12_0 = _convert_to_hc12_standalone(
+            bridge,
+            {
+                "battery_soc": 0.0,
+                "timestamp_ms": 1,
+                "mission_phase": 3,
+                "attitude_deg": [0, 0, 0],
+                "temperature": 25.0,
+                "bus_voltage": 3300,
+                "current": 500,
+                "power": 1650,
+            },
+        )
         assert '"bat":0' in hc12_0
 
         # bat=100 from battery_soc=1.0
-        hc12_100 = _convert_to_hc12_standalone(bridge, {
-            "battery_soc": 1.0, "timestamp_ms": 2,
-            "mission_phase": 3, "attitude_deg": [0, 0, 0],
-            "temperature": 25.0, "bus_voltage": 3300,
-            "current": 500, "power": 1650,
-        })
+        hc12_100 = _convert_to_hc12_standalone(
+            bridge,
+            {
+                "battery_soc": 1.0,
+                "timestamp_ms": 2,
+                "mission_phase": 3,
+                "attitude_deg": [0, 0, 0],
+                "temperature": 25.0,
+                "bus_voltage": 3300,
+                "current": 500,
+                "power": 1650,
+            },
+        )
         assert '"bat":100' in hc12_100
 
     def test_hil_path_voltage_not_affected(self):
@@ -132,8 +152,9 @@ class TestHILPathForwarding:
         }
         hc12 = _convert_to_hc12_standalone(bridge, obc_data)
         # Voltage should still be in p[0]
-        assert '"p":[4200' in hc12 or '"p":[4200,' in hc12, \
-            f"Expected voltage=4200 in p array, got: {hc12}"
+        assert (
+            '"p":[4200' in hc12 or '"p":[4200,' in hc12
+        ), f"Expected voltage=4200 in p array, got: {hc12}"
         assert '"bat":75' in hc12
 
 
@@ -209,9 +230,13 @@ class TestHILForwardPathDirect:
         bridge._start_time = 1000.0
 
         base = {
-            "timestamp_ms": 1, "mission_phase": 3,
-            "attitude_deg": [0, 0, 0], "temperature": 25.0,
-            "bus_voltage": 3300, "current": 500, "power": 1650,
+            "timestamp_ms": 1,
+            "mission_phase": 3,
+            "attitude_deg": [0, 0, 0],
+            "temperature": 25.0,
+            "bus_voltage": 3300,
+            "current": 500,
+            "power": 1650,
         }
 
         # bat=0 from battery_soc=0.0

@@ -1,4 +1,5 @@
 """Tests for TelemetryPacket.mode attribute."""
+
 import sys
 import os
 

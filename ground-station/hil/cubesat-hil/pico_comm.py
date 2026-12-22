@@ -10,9 +10,16 @@ from typing import List, Optional
 
 from protocol import TelemetryPacket as TextTelemetryPacket, CommandBuilder, CmdId, FlightMode
 from protocol_binary import (
-    BinaryPacket, BinaryProtocol, TelemetryPacket as BinaryTelemetryPacket,
-    CommandPacket, AckPacket, PacketType, CommandId as BinaryCommandId,
-    FlightMode as BinaryFlightMode, crc16_ccitt, SYNC_BYTE
+    BinaryPacket,
+    BinaryProtocol,
+    TelemetryPacket as BinaryTelemetryPacket,
+    CommandPacket,
+    AckPacket,
+    PacketType,
+    CommandId as BinaryCommandId,
+    FlightMode as BinaryFlightMode,
+    crc16_ccitt,
+    SYNC_BYTE,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,7 +45,7 @@ class PicoComm:
         self._last_packet: Optional[TextTelemetryPacket] = None
         self._reconnect_thread: Optional[threading.Thread] = None
         self._reconnect_event = threading.Event()
-        
+
         self._binary_buffer = bytearray()
         self._binary_protocol: Optional[BinaryProtocol] = None
         self._binary_seq = 0
@@ -49,7 +56,7 @@ class PicoComm:
         result = []
         for p in ports:
             device = p.device
-            if any(x in device.lower() for x in ['usb', 'usbserial', 'slab', 'tty', 'com']):
+            if any(x in device.lower() for x in ["usb", "usbserial", "slab", "tty", "com"]):
                 result.append(device)
         logger.info(f"Available ports: {result}")
         return result
@@ -58,15 +65,15 @@ class PicoComm:
         ports = self.find_ports()
         if not ports:
             return None
-        
+
         for p in ports:
-            if 'usbmodem' in p.lower():
+            if "usbmodem" in p.lower():
                 return p
-        
+
         for p in ports:
-            if 'bluetooth' not in p.lower():
+            if "bluetooth" not in p.lower():
                 return p
-        
+
         return None
 
     def connect(self) -> bool:
@@ -147,35 +154,35 @@ class PicoComm:
     def _process_binary_data(self, data: bytes):
         """Process incoming binary data with frame detection."""
         self._binary_buffer.extend(data)
-        
+
         while len(self._binary_buffer) >= BinaryPacket.HEADER_SIZE + BinaryPacket.CRC_SIZE:
             try:
                 sync_idx = self._binary_buffer.find(SYNC_BYTE)
                 if sync_idx == -1:
                     self._binary_buffer.clear()
                     return
-                
+
                 if sync_idx > 0:
                     self._binary_buffer = self._binary_buffer[sync_idx:]
-                
+
                 if len(self._binary_buffer) < BinaryPacket.HEADER_SIZE + BinaryPacket.CRC_SIZE:
                     return
-                
+
                 length = self._binary_buffer[2]
                 expected_len = BinaryPacket.HEADER_SIZE + length + BinaryPacket.CRC_SIZE
-                
+
                 if len(self._binary_buffer) < expected_len:
                     return
-                
+
                 packet_data = bytes(self._binary_buffer[:expected_len])
                 self._binary_buffer = self._binary_buffer[expected_len:]
-                
+
                 packet = BinaryPacket.decode(packet_data)
                 if packet is None:
                     continue
-                
+
                 self._handle_binary_packet(packet)
-                
+
             except Exception as e:
                 logger.warning(f"Binary packet parse error: {e}")
                 self._binary_buffer.clear()
@@ -191,7 +198,7 @@ class PicoComm:
                 logger.debug(f"Received binary telemetry: flags=0x{tele.flags:02x}")
             except Exception as e:
                 logger.warning(f"Failed to parse binary telemetry: {e}")
-        
+
         elif packet.ptype == PacketType.ACK:
             try:
                 ack = AckPacket.decode(packet.payload)
@@ -200,7 +207,7 @@ class PicoComm:
                     self._binary_protocol._ack_queue.put(ack)
             except Exception as e:
                 logger.warning(f"Failed to parse ACK: {e}")
-        
+
         elif packet.ptype == PacketType.NACK:
             try:
                 ack = AckPacket.decode(packet.payload)
@@ -209,7 +216,7 @@ class PicoComm:
                     self._binary_protocol._ack_queue.put(ack)
             except Exception as e:
                 logger.warning(f"Failed to parse NACK: {e}")
-        
+
         else:
             logger.debug(f"Received binary packet type={packet.ptype}, seq={packet.seq}")
 
@@ -219,7 +226,7 @@ class PicoComm:
             line = line.strip()
             if not line:
                 continue
-            
+
             if line.startswith(b"\xeb"):
                 logger.debug("Binary sync byte detected in text mode, attempting binary parse")
                 try:
@@ -229,14 +236,16 @@ class PicoComm:
                 except Exception:
                     pass
                 continue
-            
+
             if line.startswith(b"[telemetry]"):
                 try:
-                    text = line.decode('utf-8', errors='ignore')
+                    text = line.decode("utf-8", errors="ignore")
                     packet = TextTelemetryPacket.from_text(text)
                     self._last_packet = packet
                     self._packet_queue.put(packet)
-                    logger.debug(f"Received telemetry: mode={packet.energy_state}, flags=0x{packet.flags:02x}")
+                    logger.debug(
+                        f"Received telemetry: mode={packet.energy_state}, flags=0x{packet.flags:02x}"
+                    )
                 except Exception as e:
                     logger.warning(f"Failed to parse telemetry: {e}")
             else:
@@ -285,29 +294,29 @@ class PicoComm:
             self._handle_disconnect()
             return False
 
-    def send_command_binary(self, cmd_id: BinaryCommandId, param: int = 0, data: bytes = b"", wait_ack: bool = True) -> bool:
+    def send_command_binary(
+        self, cmd_id: BinaryCommandId, param: int = 0, data: bytes = b"", wait_ack: bool = True
+    ) -> bool:
         """Send a binary command with optional ACK wait."""
         if not self.is_connected:
             logger.error("Cannot send command: not connected")
             return False
-        
+
         try:
             cmd = CommandPacket(cmd_id=cmd_id, param=param, data=data)
             packet = BinaryPacket(
-                seq=self._next_binary_seq(),
-                ptype=PacketType.COMMAND,
-                payload=cmd.encode()
+                seq=self._next_binary_seq(), ptype=PacketType.COMMAND, payload=cmd.encode()
             )
             encoded = packet.encode()
             self._serial.write(encoded)
             self._serial.flush()
             logger.debug(f"Sent binary command: cmd={cmd_id}, seq={packet.seq}")
-            
+
             if wait_ack:
                 return self._wait_for_ack(packet.seq)
-            
+
             return True
-            
+
         except serial.SerialException as e:
             logger.error(f"Failed to send binary command: {e}")
             self._handle_disconnect()
@@ -325,12 +334,12 @@ class PicoComm:
         """Wait for ACK response."""
         start_time = time.time()
         max_time = start_time + timeout_ms / 1000.0
-        
+
         while time.time() < max_time:
             while b"\n" in self._buffer:
                 line, self._buffer = self._buffer.split(b"\n", 1)
                 line = line.strip()
-                
+
                 if line.startswith(b"\xeb") or line.startswith(b"ACK"):
                     try:
                         if line.startswith(b"\xeb"):
@@ -347,9 +356,9 @@ class PicoComm:
                                     return True
                     except Exception:
                         pass
-            
+
             time.sleep(0.01)
-        
+
         logger.warning(f"ACK timeout for seq={seq}")
         return False
 
@@ -376,7 +385,9 @@ class PicoComm:
 
     def send_payload_capture_binary(self, enable: bool = True) -> bool:
         """Send payload capture command in binary protocol."""
-        return self.send_command_binary(BinaryCommandId.CMD_PAYLOAD_CAPTURE, param=1 if enable else 0)
+        return self.send_command_binary(
+            BinaryCommandId.CMD_PAYLOAD_CAPTURE, param=1 if enable else 0
+        )
 
     def get_packet(self, timeout: float = 1.0) -> Optional[TextTelemetryPacket]:
         try:

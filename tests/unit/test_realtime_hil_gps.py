@@ -2,6 +2,7 @@
 
 Tests GpsHybrid integration with BrokerPublisher's publish() pipeline.
 """
+
 import sys
 import os
 import json
@@ -9,10 +10,15 @@ import math
 from unittest.mock import MagicMock, patch, PropertyMock
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "simulation", "cubesat-sim"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
-                                "ground-station", "hil", "cubesat-hil"))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(__file__), "..", "..", "ground-station", "simulation", "cubesat-sim"
+    ),
+)
+sys.path.insert(
+    0, os.path.join(os.path.dirname(__file__), "..", "..", "ground-station", "hil", "cubesat-hil")
+)
 
 
 class TestGpsHybridPublishIntegration:
@@ -21,27 +27,39 @@ class TestGpsHybridPublishIntegration:
     @pytest.fixture
     def mock_socket(self):
         """Create a mock socket for BrokerPublisher."""
+
         class MockSocket:
             def __init__(self):
                 self.sent = []
+
             def sendall(self, data):
                 self.sent.append(data)
+
             def settimeout(self, t):
                 pass
+
             def setblocking(self, b):
                 pass
+
             def close(self):
                 pass
+
             def recv(self, size):
                 raise BlockingIOError()
+
         return MockSocket()
 
     def test_gps_hybrid_get_position_returns_valid_data(self):
         """GpsHybrid.get_position(t) returns GpsData with valid lat/lon."""
         from gps_hybrid import GpsHybrid, GpsData
 
-        gps = GpsHybrid(use_real=False, orbit_alt_km=400.0,
-                        orbit_inc_deg=97.0, initial_lat=-34.6, initial_lon=-58.4)
+        gps = GpsHybrid(
+            use_real=False,
+            orbit_alt_km=400.0,
+            orbit_inc_deg=97.0,
+            initial_lat=-34.6,
+            initial_lon=-58.4,
+        )
         pos = gps.get_position(sim_time=0)
 
         assert isinstance(pos, GpsData)
@@ -64,8 +82,13 @@ class TestGpsHybridPublishIntegration:
         import numpy as np
 
         # Create GpsHybrid and get position
-        gps = GpsHybrid(use_real=False, orbit_alt_km=400.0,
-                        orbit_inc_deg=97.0, initial_lat=-34.6, initial_lon=-58.4)
+        gps = GpsHybrid(
+            use_real=False,
+            orbit_alt_km=400.0,
+            orbit_inc_deg=97.0,
+            initial_lat=-34.6,
+            initial_lon=-58.4,
+        )
         pos = gps.get_position(sim_time=100.0)
 
         # Create publisher with mock socket
@@ -78,15 +101,23 @@ class TestGpsHybridPublishIntegration:
             timestamp_ms=1000,
             attitude_rad=np.array([0.1, 0.2, 0.3]),
             rates_rad_s=np.array([0.01, 0.02, 0.03]),
-            received=True, imu_valid=True,
+            received=True,
+            imu_valid=True,
             mode=3,
         )
         sim_euler = np.array([1.0, 2.0, 3.0])
 
         # Publish with GPS data from GpsHybrid
-        publisher.publish(real_data, sim_euler, t=100.0, obc_state="NOMINAL",
-                          gps_lat=pos.lat, gps_lon=pos.lon, use_gps=True,
-                          solar_mA=200)
+        publisher.publish(
+            real_data,
+            sim_euler,
+            t=100.0,
+            obc_state="NOMINAL",
+            gps_lat=pos.lat,
+            gps_lon=pos.lon,
+            use_gps=True,
+            solar_mA=200,
+        )
 
         # Should have sent at least 2 messages (telemetry + orbital_state)
         assert len(mock_socket.sent) >= 2
@@ -117,8 +148,13 @@ class TestGpsHybridPublishIntegration:
         from gps_hybrid import GpsHybrid
         import numpy as np
 
-        gps = GpsHybrid(use_real=False, orbit_alt_km=400.0,
-                        orbit_inc_deg=97.0, initial_lat=-34.6, initial_lon=-58.4)
+        gps = GpsHybrid(
+            use_real=False,
+            orbit_alt_km=400.0,
+            orbit_inc_deg=97.0,
+            initial_lat=-34.6,
+            initial_lon=-58.4,
+        )
 
         publisher = BrokerPublisher()
         publisher._connected = True
@@ -131,8 +167,11 @@ class TestGpsHybridPublishIntegration:
         real_data = RealtimeData(
             attitude_rad=np.array([0.1, 0.2, 0.3]),
             rates_rad_s=np.array([0.01, 0.02, 0.03]),
-            received=True, imu_valid=True, mode=3,
-            temp=25.0, solar_current=200,
+            received=True,
+            imu_valid=True,
+            mode=3,
+            temp=25.0,
+            solar_current=200,
         )
         sim_euler = np.array([0.5, 1.0, 1.5])
 
@@ -140,9 +179,16 @@ class TestGpsHybridPublishIntegration:
         # gps_pos = gps_hybrid.get_position(t)
         # publisher.publish(real_data, sim_euler_deg, t, obc_state_str,
         #                   gps_lat=gps_pos.lat, gps_lon=gps_pos.lon, solar_mA=solar_mA)
-        publisher.publish(real_data, sim_euler, t, "NOMINAL",
-                          gps_lat=gps_pos.lat, gps_lon=gps_pos.lon,
-                          use_gps=True, solar_mA=200)
+        publisher.publish(
+            real_data,
+            sim_euler,
+            t,
+            "NOMINAL",
+            gps_lat=gps_pos.lat,
+            gps_lon=gps_pos.lon,
+            use_gps=True,
+            solar_mA=200,
+        )
 
         # Verify the orbital_state was published with GPS data
         orbital_sent = False

@@ -20,15 +20,28 @@ from unittest.mock import MagicMock, patch, Mock
 import sys
 import os
 
-HIL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 
-                        'ground-station', 'hil', 'cubesat-hil')
-SIM_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 
-                        'ground-station', 'simulation', 'cubesat-sim')
+HIL_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "ground-station",
+    "hil",
+    "cubesat-hil",
+)
+SIM_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "ground-station",
+    "simulation",
+    "cubesat-sim",
+)
 sys.path.insert(0, HIL_PATH)
 sys.path.insert(0, SIM_PATH)
 
 from sensor_emulator import SensorEmulator, SensorNoise
-from protocol import TelemetryPacket, CommandBuilder, FlightMode, TelemetryData as ProtocolTelemetryData
+from protocol import (
+    TelemetryPacket,
+    CommandBuilder,
+    FlightMode,
+    TelemetryData as ProtocolTelemetryData,
+)
 from protocol_binary import BinaryPacket, CommandPacket, PacketType, CommandId
 from gps_hybrid import GpsHybrid
 from terminal_ui import TelemetryData, GpsData, TerminalUI
@@ -54,7 +67,7 @@ class TestHILSensorToTelemetry:
             attitude=(0.0, 0.0, 0.0),  # From dynamics
             rates=(imu.gx, imu.gy, imu.gz),
             temp=temp,
-            flags=0x03
+            flags=0x03,
         )
 
         assert packet.temp == temp
@@ -125,14 +138,14 @@ class TestHILBinaryProtocolIntegration:
         """Telemetry packet should parse from text format correctly."""
         # Create packet from text (text protocol)
         text = "[telemetry] Tx mode=3 att=[5.7,11.5,171.3] flags=0x03"
-        
+
         # Parse
         packet = TelemetryPacket.from_text(text)
-        
+
         assert packet is not None
         assert abs(packet.attitude[0] - math.radians(5.7)) < 0.01
         assert packet.flags == 0x03
-        
+
     def test_telemetry_packet_to_telemetry_data(self):
         """TelemetryPacket should convert to TelemetryData."""
         packet = TelemetryPacket(
@@ -140,22 +153,18 @@ class TestHILBinaryProtocolIntegration:
             attitude=(0.5, 0.3, 0.2),
             rates=(0.01, 0.02, 0.03),
             temp=25.5,
-            flags=0x03
+            flags=0x03,
         )
-        
+
         # Convert to TelemetryData (from protocol module)
         data = packet.to_telemetry_data()
-        
+
         assert isinstance(data, ProtocolTelemetryData)
         assert abs(data.temp - 25.5) < 0.1
 
     def test_binary_command_roundtrip(self):
         """Binary command should encode and decode correctly."""
-        cmd = CommandPacket(
-            cmd_id=CommandId.CMD_SET_MODE,
-            param=3,
-            data=b""
-        )
+        cmd = CommandPacket(cmd_id=CommandId.CMD_SET_MODE, param=3, data=b"")
 
         # Encode
         encoded = cmd.encode()
@@ -163,11 +172,7 @@ class TestHILBinaryProtocolIntegration:
 
     def test_binary_packet_structure(self):
         """Binary packet should have correct structure."""
-        packet = BinaryPacket(
-            seq=1,
-            ptype=PacketType.TELEMETRY,
-            payload=b"test"
-        )
+        packet = BinaryPacket(seq=1, ptype=PacketType.TELEMETRY, payload=b"test")
 
         encoded = packet.encode()
 
@@ -196,9 +201,7 @@ class TestHILAttitudePropagation:
         mag2 = emulator.read_mag()
 
         # Magnetic field in body frame should change
-        assert (mag1.mx != mag2.mx or 
-                mag1.my != mag2.my or 
-                mag1.mz != mag2.mz)
+        assert mag1.mx != mag2.mx or mag1.my != mag2.my or mag1.mz != mag2.mz
 
     def test_angular_rates_affect_telemetry(self):
         """Angular rates should appear in telemetry."""
@@ -231,7 +234,7 @@ class TestHILGPSToUI:
             latitude=gps_data.lat,
             longitude=gps_data.lon,
             altitude_km=gps_data.alt_m / 1000.0,
-            valid=gps_data.valid
+            valid=gps_data.valid,
         )
 
         assert abs(ui_gps.latitude - gps_data.lat) < 0.001
@@ -248,10 +251,7 @@ class TestHILGPSToUI:
 
         # Update UI
         ui_gps = GpsData(
-            latitude=gps.lat,
-            longitude=gps.lon,
-            altitude_km=gps.alt_m / 1000.0,
-            valid=gps.valid
+            latitude=gps.lat, longitude=gps.lon, altitude_km=gps.alt_m / 1000.0, valid=gps.valid
         )
 
         ui.update(TelemetryData(), ui_gps, "SIMULATION", 0.0)
@@ -296,7 +296,7 @@ class TestHILFlightModeTransitions:
         assert isinstance(cmd, bytes)
         assert len(cmd) > 0
         # Binary command contains mode value
-        assert b'\x03' in cmd or b'\x00' in cmd or len(cmd) == 2  # Binary format
+        assert b"\x03" in cmd or b"\x00" in cmd or len(cmd) == 2  # Binary format
 
     def test_reboot_command_creation(self):
         """Reboot command should be created."""
@@ -396,15 +396,13 @@ class TestHILOrbitToMagField:
         emulator.set_attitude(np.array([0.0, 0.0, 0.0]))
         mag1 = emulator.read_mag()
 
-        emulator.set_attitude(np.array([np.pi/2, 0.0, 0.0]))
+        emulator.set_attitude(np.array([np.pi / 2, 0.0, 0.0]))
         mag2 = emulator.read_mag()
 
         emulator.stop()
 
         # Body-frame field should change with attitude
-        assert (mag1.mx != mag2.mx or
-                mag1.my != mag2.my or
-                mag1.mz != mag2.mz)
+        assert mag1.mx != mag2.mx or mag1.my != mag2.my or mag1.mz != mag2.mz
 
 
 class TestHILEdgeCases:
@@ -437,10 +435,10 @@ class TestHILEdgeCases:
         # Create packet directly (not from text for edge values)
         packet = TelemetryPacket(
             timestamp_ms=0,
-            attitude=(np.pi, np.pi/2, -np.pi),
+            attitude=(np.pi, np.pi / 2, -np.pi),
             rates=(100.0, 100.0, 100.0),
             temp=-50.0,
-            flags=0xFF
+            flags=0xFF,
         )
 
         # Convert to TelemetryData

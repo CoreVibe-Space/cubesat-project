@@ -18,12 +18,14 @@ from datetime import datetime
 
 try:
     import serial
+
     _HAS_SERIAL = True
 except ImportError:
     _HAS_SERIAL = False
 
 try:
     import direwolf
+
     _HAS_DIREWOLF = True
 except ImportError:
     _HAS_DIREWOLF = False
@@ -32,6 +34,7 @@ except ImportError:
 @dataclass
 class Packet:
     """Paquete AX.25 simplificado."""
+
     callsign: str
     payload: bytes
     timestamp: datetime
@@ -53,7 +56,7 @@ class AX25Encoder:
         """Codifica payload en trama AX.25."""
         frame = bytearray()
 
-        dest_callsign = "APRS".ljust(6, ' ')
+        dest_callsign = "APRS".ljust(6, " ")
         frame.extend(self._callsign_to_bytes(dest_callsign))
         frame.append(0x00)
 
@@ -77,11 +80,7 @@ class AX25Encoder:
             return None
         try:
             payload = frame[16:-2]
-            return Packet(
-                callsign=self.callsign,
-                payload=payload,
-                timestamp=datetime.now()
-            )
+            return Packet(callsign=self.callsign, payload=payload, timestamp=datetime.now())
         except Exception:
             return None
 
@@ -151,7 +150,7 @@ class RFSimulator:
         self,
         transmit_power_w: float = 1.0,
         frequency_hz: float = 437e6,
-        noise_floor: float = -120.0
+        noise_floor: float = -120.0,
     ):
         self.transmitter = RFTransmitter(transmit_power_w, frequency_hz)
         self.receiver = RFReceiver(noise_floor)

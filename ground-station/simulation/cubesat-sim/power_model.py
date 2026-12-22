@@ -58,22 +58,22 @@ class SolarPanel:
     def power_generated(self, sun_angle_deg: float, temperature_C: float = 25.0) -> float:
         """
         Calculate generated power.
-        
+
         Args:
             sun_angle_deg: angle between panel normal and sun [degrees]
             temperature_C: panel temperature [°C]
-            
+
         Returns:
             power [W]
         """
         angle_rad = np.radians(sun_angle_deg)
         cos_angle = np.cos(angle_rad)
-        
+
         if cos_angle <= 0:
             return 0.0
-        
+
         temp_factor = 1.0 + self._temp_coefficient * max(0, temperature_C - 25.0)
-        
+
         power = self.area * self.efficiency * self.SOLAR_CONSTANT * cos_angle * temp_factor
         return max(0.0, power)
 
@@ -113,7 +113,7 @@ class Battery:
             return self.max_voltage_V * self.cells
         elif self._soc <= 0.0:
             return self.min_voltage_V * self.cells
-        
+
         v_cell = self.min_voltage_V + (self.max_voltage_V - self.min_voltage_V) * self._soc
         return v_cell * self.cells
 
@@ -128,42 +128,42 @@ class Battery:
     def charge(self, energy_Wh: float, dt_h: float) -> float:
         """
         Charge battery with energy.
-        
+
         Args:
             energy_Wh: energy to add [Wh]
             dt_h: time step [hours]
-            
+
         Returns:
             actual energy stored [Wh]
         """
         if energy_Wh <= 0 or self._soc >= 1.0:
             return 0.0
-        
+
         max_storable = (1.0 - self._soc) * self.capacity_Ah * self.voltage_V
         stored = min(energy_Wh * self.efficiency, max_storable)
-        
+
         self._soc = np.clip(self._soc + stored / (self.capacity_Ah * self.voltage_V), 0.0, 1.0)
         return stored
 
     def discharge(self, power_W: float, dt_h: float) -> float:
         """
         Discharge battery to provide power.
-        
+
         Args:
             power_W: power demand [W]
             dt_h: time step [hours]
-            
+
         Returns:
             actual power delivered [W]
         """
         if power_W <= 0 or self._soc <= 0:
             return 0.0
-        
+
         available_energy_Wh = self._soc * self.capacity_Ah * self.voltage_V
         requested_energy_Wh = power_W * dt_h
-        
+
         delivered = min(requested_energy_Wh, available_energy_Wh)
-        
+
         self._soc = np.clip(self._soc - delivered / (self.capacity_Ah * self.voltage_V), 0.0, 1.0)
         return delivered / dt_h if dt_h > 0 else 0.0
 
@@ -174,10 +174,10 @@ class EPS:
     """
 
     CONSUMPTION_MODES = {
-        "DETUMBLE": 0.5,   # 500mA × 7.4V = 3.7W
-        "NOMINAL": 0.15,   # 150mA × 7.4V = 1.1W
-        "SAFE": 0.1,       # 100mA × 7.4V = 0.74W
-        "TRANSMIT": 0.6,   # 600mA × 7.4V = 4.4W
+        "DETUMBLE": 0.5,  # 500mA × 7.4V = 3.7W
+        "NOMINAL": 0.15,  # 150mA × 7.4V = 1.1W
+        "SAFE": 0.1,  # 100mA × 7.4V = 0.74W
+        "TRANSMIT": 0.6,  # 600mA × 7.4V = 4.4W
     }
 
     def __init__(
@@ -233,29 +233,31 @@ class EPS:
     ) -> PowerMetrics:
         """
         Update EPS state for one time step.
-        
+
         Args:
             sun_angle_deg: angle between sun and panel normal [degrees]
             temperature_C: panel temperature [°C]
             dt_s: time step [seconds]
-            
+
         Returns:
             PowerMetrics with current state
         """
         dt_h = dt_s / 3600.0
-        
+
         generated = self.solar.power_generated(sun_angle_deg, temperature_C)
         consumed = self.power_consumption_W
-        
+
         net_power = generated - consumed
-        
+
         if net_power > 0:
             self.battery.charge(net_power * dt_h, dt_h)
         elif net_power < 0:
             self.battery.discharge(abs(net_power), dt_h)
-        
-        current_A = (generated - consumed) / self.battery.voltage_V if self.battery.voltage_V > 0 else 0.0
-        
+
+        current_A = (
+            (generated - consumed) / self.battery.voltage_V if self.battery.voltage_V > 0 else 0.0
+        )
+
         return PowerMetrics(
             generated_W=generated,
             consumed_W=consumed,
@@ -296,18 +298,18 @@ class OrbitalPower:
     def get_sun_angle(self, t_s: float, beta_deg: float = 0.0) -> float:
         """
         Estimate sun angle based on orbit phase.
-        
+
         Args:
             t_s: elapsed time [seconds]
             beta_deg: sun beta angle (orbit plane vs sun) [degrees]
-            
+
         Returns:
             sun angle to panel [degrees]
         """
         period = self._compute_period()
         orbit_phase = (t_s % period) / period * 2 * np.pi
         beta_rad = np.radians(beta_deg)
-        
+
         sun_angle = abs(np.degrees(np.arccos(np.cos(beta_rad) * np.cos(orbit_phase))))
         return sun_angle
 

@@ -16,6 +16,7 @@ import numpy as np
 
 try:
     import pyvista as pv
+
     PYVISTA_AVAILABLE = True
 except ImportError:
     PYVISTA_AVAILABLE = False
@@ -24,6 +25,7 @@ except ImportError:
 @dataclass
 class VisualizerConfig:
     """Configuration for the 3D visualizer."""
+
     broker_host: str = "127.0.0.1"
     broker_port: int = 5555
     update_fps: int = 20
@@ -34,6 +36,7 @@ class VisualizerConfig:
 @dataclass
 class TelemetryData:
     """Telemetry data from the OBC."""
+
     obc_state: str = "BOOT"
     mode: str = "UNKNOWN"
     temperature: float = 0.0
@@ -47,6 +50,7 @@ class TelemetryData:
 @dataclass
 class OrbitalStateData:
     """Orbital state data."""
+
     latitude: float = 0.0
     longitude: float = 0.0
     altitude: float = 0.0
@@ -98,15 +102,14 @@ class Visualizer3D:
             self._socket.connect((self.config.broker_host, self.config.broker_port))
             self._socket.settimeout(1.0)
 
-            self._send_message({
-                "type": "REGISTER",
-                "component_type": "visualizer_3d"
-            })
+            self._send_message({"type": "REGISTER", "component_type": "visualizer_3d"})
 
             self._subscribe_topic("telemetry")
             self._subscribe_topic("orbital_state")
 
-            self.logger.info(f"Connected to broker at {self.config.broker_host}:{self.config.broker_port}")
+            self.logger.info(
+                f"Connected to broker at {self.config.broker_host}:{self.config.broker_port}"
+            )
         except Exception as e:
             self.logger.error(f"Failed to connect to broker: {e}")
             self._socket = None
@@ -121,10 +124,7 @@ class Visualizer3D:
 
     def _subscribe_topic(self, topic: str) -> None:
         """Subscribe to a topic."""
-        self._send_message({
-            "type": "SUBSCRIBE",
-            "topic": topic
-        })
+        self._send_message({"type": "SUBSCRIBE", "topic": topic})
 
     def _receive_messages(self) -> None:
         """Receive and process messages from the broker."""
@@ -187,18 +187,13 @@ class Visualizer3D:
     def _init_plotter(self) -> None:
         """Initialize the PyVista plotter."""
         import os
-        os.environ['PYVISTA_OFF_SCREEN'] = 'false'
-        
+
+        os.environ["PYVISTA_OFF_SCREEN"] = "false"
+
         self._plotter = pv.Plotter(window_size=[1280, 720])
         self._plotter.set_background("#050510")
 
-        self._plotter.add_axes(
-            line_width=2,
-            color="white",
-            xlabel="X",
-            ylabel="Y",
-            zlabel="Z"
-        )
+        self._plotter.add_axes(line_width=2, color="white", xlabel="X", ylabel="Y", zlabel="Z")
 
         self._create_earth()
         self._create_orbit_path()
@@ -210,32 +205,18 @@ class Visualizer3D:
     def _create_earth(self) -> None:
         """Create the Earth sphere with texture."""
         earth = pv.Sphere(radius=self.EARTH_RADIUS, theta_resolution=64, phi_resolution=32)
-        
+
         self._plotter.add_mesh(earth, color="#1a4d7c", show_edges=False)
 
         atmosphere_inner = pv.Sphere(
-            radius=self.EARTH_RADIUS * 1.02,
-            theta_resolution=32,
-            phi_resolution=16
+            radius=self.EARTH_RADIUS * 1.02, theta_resolution=32, phi_resolution=16
         )
-        self._plotter.add_mesh(
-            atmosphere_inner,
-            color="#5599ff",
-            opacity=0.15,
-            show_edges=False
-        )
+        self._plotter.add_mesh(atmosphere_inner, color="#5599ff", opacity=0.15, show_edges=False)
 
         atmosphere_outer = pv.Sphere(
-            radius=self.EARTH_RADIUS * 1.08,
-            theta_resolution=24,
-            phi_resolution=12
+            radius=self.EARTH_RADIUS * 1.08, theta_resolution=24, phi_resolution=12
         )
-        self._plotter.add_mesh(
-            atmosphere_outer,
-            color="#88ccff",
-            opacity=0.08,
-            show_edges=False
-        )
+        self._plotter.add_mesh(atmosphere_outer, color="#88ccff", opacity=0.08, show_edges=False)
 
         self._plot_grid_lines()
 
@@ -267,11 +248,7 @@ class Visualizer3D:
         dot_product = x_norm * light_dir[0] + y_norm * light_dir[1] + z_norm * light_dir[2]
         shading = np.clip(dot_product * 0.5 + 0.5, 0.2, 1.0)
 
-        base_colors = np.where(
-            land[:, :, np.newaxis] > 0.5,
-            land_color,
-            ocean_color
-        )
+        base_colors = np.where(land[:, :, np.newaxis] > 0.5, land_color, ocean_color)
 
         colors = base_colors * shading[:, :, np.newaxis]
         colors = np.clip(colors, 0, 1)
@@ -293,10 +270,7 @@ class Visualizer3D:
                 z.append(r * math.sin(lat_rad))
 
             self._plotter.add_mesh(
-                np.column_stack([x, y, z]),
-                color="gray",
-                opacity=0.3,
-                line_width=0.5
+                np.column_stack([x, y, z]), color="gray", opacity=0.3, line_width=0.5
             )
 
         for lon in range(-150, 180, 30):
@@ -312,10 +286,7 @@ class Visualizer3D:
                 z.append(r * math.sin(lat))
 
             self._plotter.add_mesh(
-                np.column_stack([x, y, z]),
-                color="gray",
-                opacity=0.2,
-                line_width=0.5
+                np.column_stack([x, y, z]), color="gray", opacity=0.2, line_width=0.5
             )
 
     def _create_orbit_path(self) -> None:
@@ -324,31 +295,17 @@ class Visualizer3D:
         r = self.EARTH_RADIUS + altitude
 
         theta = np.linspace(0, 2 * np.pi, 180)
-        orbit_points = np.column_stack([
-            r * np.cos(theta),
-            r * np.sin(theta),
-            np.zeros_like(theta)
-        ])
+        orbit_points = np.column_stack([r * np.cos(theta), r * np.sin(theta), np.zeros_like(theta)])
 
         self._orbit_actor = self._plotter.add_mesh(
-            orbit_points,
-            color="#00ff88",
-            opacity=0.8,
-            line_width=3,
-            show_edges=False
+            orbit_points, color="#00ff88", opacity=0.8, line_width=3, show_edges=False
         )
 
     def _create_cubesat(self) -> None:
         """Create the CubeSat 3D model."""
         size = 500000
 
-        cubesat = pv.Box(
-            bounds=(
-                -size, size,
-                -size, size,
-                -size, size
-            )
-        )
+        cubesat = pv.Box(bounds=(-size, size, -size, size, -size, size))
 
         self._cubesat_actor = self._plotter.add_mesh(
             cubesat,
@@ -356,7 +313,7 @@ class Visualizer3D:
             opacity=1.0,
             show_edges=True,
             edge_color="#00ffff",
-            line_width=2
+            line_width=2,
         )
 
     def _update_visualization(self) -> None:
@@ -388,8 +345,8 @@ class Visualizer3D:
 
         if self._plotter.renderer:
             for actor in self._plotter.renderer.actors.values():
-                if hasattr(actor, 'mapper') and actor.mapper:
-                    if hasattr(actor.mapper, '_input') and actor.mapper._input:
+                if hasattr(actor, "mapper") and actor.mapper:
+                    if hasattr(actor.mapper, "_input") and actor.mapper._input:
                         bounds = actor.mapper._input.bounds
                         if bounds and len(bounds) >= 6:
                             center_x = (bounds[0] + bounds[1]) / 2
@@ -404,17 +361,17 @@ class Visualizer3D:
 
     def _update_attitude_vectors(self) -> None:
         """Update the satellite attitude vectors."""
-        if not hasattr(self, '_satellite_euler'):
+        if not hasattr(self, "_satellite_euler"):
             self._satellite_euler = (0.0, 0.0, 0.0)
-            
+
         roll, pitch, yaw = self._satellite_euler
         px, py, pz = self._satellite_position
         axis_length = 2000000.0
-        
+
         x_end = px + axis_length
         y_end = py + axis_length
         z_end = pz + axis_length
-        
+
         self.logger.debug(f"Attitude: roll={roll:.2f}, pitch={pitch:.2f}, yaw={yaw:.2f}")
 
     def _render_loop(self) -> None:
@@ -443,8 +400,9 @@ class Visualizer3D:
     def run(self) -> None:
         """Start the visualizer."""
         import platform
+
         is_macos = platform.system() == "Darwin"
-        
+
         if is_macos:
             self._run_headless()
         else:
@@ -457,23 +415,15 @@ class Visualizer3D:
 
         self._running = True
 
-        self._update_thread = threading.Thread(
-            target=self._render_loop,
-            daemon=True
-        )
+        self._update_thread = threading.Thread(target=self._render_loop, daemon=True)
         self._update_thread.start()
 
-        receive_thread = threading.Thread(
-            target=self._receive_messages,
-            daemon=True
-        )
+        receive_thread = threading.Thread(target=self._receive_messages, daemon=True)
         receive_thread.start()
 
         try:
             self._plotter.show(
-                title="CubeSat HIL - 3D Visualizer",
-                auto_close=False,
-                interactive=True
+                title="CubeSat HIL - 3D Visualizer", auto_close=False, interactive=True
             )
         except Exception as e:
             self.logger.warning(f"Display error: {e}")
@@ -483,11 +433,8 @@ class Visualizer3D:
         """Run in headless mode (no 3D display)."""
         self.logger.info("Running in headless mode")
         self._running = True
-        
-        receive_thread = threading.Thread(
-            target=self._receive_messages,
-            daemon=True
-        )
+
+        receive_thread = threading.Thread(target=self._receive_messages, daemon=True)
         receive_thread.start()
 
         frame_time = 1.0 / self.config.update_fps
@@ -497,7 +444,7 @@ class Visualizer3D:
                 self._update_visualization()
             except Exception as e:
                 self.logger.debug(f"Update error: {e}")
-            
+
             # Print status every second
             now = time.time()
             if now - last_print >= 1.0:
@@ -511,7 +458,7 @@ class Visualizer3D:
                     f"Lon: {self._orbital_state.longitude:7.2f}°"
                 )
                 last_print = now
-            
+
             time.sleep(frame_time)
 
     def stop(self) -> None:
@@ -577,36 +524,18 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="CubeSat 3D Visualizer")
-    parser.add_argument(
-        "--broker-host",
-        type=str,
-        default="127.0.0.1",
-        help="Broker host address"
-    )
-    parser.add_argument(
-        "--broker-port",
-        type=int,
-        default=5555,
-        help="Broker port"
-    )
-    parser.add_argument(
-        "--fps",
-        type=int,
-        default=20,
-        help="Update frames per second"
-    )
+    parser.add_argument("--broker-host", type=str, default="127.0.0.1", help="Broker host address")
+    parser.add_argument("--broker-port", type=int, default=5555, help="Broker port")
+    parser.add_argument("--fps", type=int, default=20, help="Update frames per second")
 
     args = parser.parse_args()
 
     logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+        level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     )
 
     config = VisualizerConfig(
-        broker_host=args.broker_host,
-        broker_port=args.broker_port,
-        update_fps=args.fps
+        broker_host=args.broker_host, broker_port=args.broker_port, update_fps=args.fps
     )
 
     visualizer = Visualizer3D(config)

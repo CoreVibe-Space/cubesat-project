@@ -19,6 +19,7 @@ from gps_hybrid import GpsHybrid
 
 try:
     from visualizer import CubeSatVisualizer
+
     VISUALIZER_AVAILABLE = True
 except ImportError:
     VISUALIZER_AVAILABLE = False
@@ -40,11 +41,8 @@ def setup_logging(enable_log: bool, log_filename: str = None):
 
     logging.basicConfig(
         level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        handlers=[
-            logging.FileHandler(log_filename),
-            logging.StreamHandler(sys.stdout)
-        ]
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        handlers=[logging.FileHandler(log_filename), logging.StreamHandler(sys.stdout)],
     )
     return logging.getLogger(__name__)
 
@@ -52,9 +50,15 @@ def setup_logging(enable_log: bool, log_filename: str = None):
 class SimulatedOrbit:
     """Generate simulated orbital position."""
 
-    def __init__(self, altitude_km: float = 400.0, inclination_deg: float = 97.0,
-                 initial_lat: float = -34.6, initial_lon: float = -58.4):
+    def __init__(
+        self,
+        altitude_km: float = 400.0,
+        inclination_deg: float = 97.0,
+        initial_lat: float = -34.6,
+        initial_lon: float = -58.4,
+    ):
         import math
+
         self.altitude_km = altitude_km
         self.inclination_deg = inclination_deg
         self.initial_lat = initial_lat
@@ -64,15 +68,14 @@ class SimulatedOrbit:
         orbital_radius_km = earth_radius_km + altitude_km
         inclination_rad = math.radians(inclination_deg)
 
-        self.orbital_period_sec = 2 * math.pi * math.sqrt(
-            (orbital_radius_km ** 3) / 398600.4
-        )
+        self.orbital_period_sec = 2 * math.pi * math.sqrt((orbital_radius_km**3) / 398600.4)
 
         self.earth_rotation_rate = 360.0 / 86164.0
         self._start_time = time.time()
 
     def get_position(self, sim_time: float) -> tuple[float, float, float]:
         import math
+
         mean_anomaly = (2 * math.pi * sim_time) / self.orbital_period_sec
 
         raan = math.radians(self.initial_lon + self.earth_rotation_rate * sim_time)
@@ -117,7 +120,7 @@ def generate_simulated_telemetry(sim_time: float, orbit: SimulatedOrbit) -> Tele
         attitude=(roll_rad, pitch_rad, yaw_rad),
         rates=(p_rate, q_rate, r_rate),
         temp=temp,
-        flags=flags
+        flags=flags,
     )
 
 
@@ -131,13 +134,13 @@ def packet_to_ui_telemetry(packet: TelemetryPacket) -> TelemetryData:
     euler_deg = (
         math.degrees(packet.attitude[0]),
         math.degrees(packet.attitude[1]),
-        math.degrees(packet.attitude[2])
+        math.degrees(packet.attitude[2]),
     )
 
     rates_deg_s = (
         math.degrees(packet.rates[0]),
         math.degrees(packet.rates[1]),
-        math.degrees(packet.rates[2])
+        math.degrees(packet.rates[2]),
     )
 
     # Convert attitude from radians (simulation) to degrees (consistent with HC12 protocol)
@@ -168,24 +171,25 @@ def packet_to_ui_telemetry(packet: TelemetryPacket) -> TelemetryData:
         quaternion=[w, x, y, z],
         mag_field=[24.5, -12.3, 45.1],
         mtq_moment=[0.050, -0.020, 0.000],
-        rw_speed=[0.000, 0.000, 0.000]
+        rw_speed=[0.000, 0.000, 0.000],
     )
 
 
 def main():
-    parser = argparse.ArgumentParser(description='CubeSat HIL Terminal')
-    parser.add_argument('--port', type=str, default=None,
-                        help='Serial port for Pico (auto-detect if not specified)')
-    parser.add_argument('--sim', action='store_true',
-                        help='Run in simulation mode (no Pico)')
-    parser.add_argument('--viz', action='store_true',
-                        help='Enable 3D visualizer')
-    parser.add_argument('--log', action='store_true',
-                        help='Enable logging to file')
-    parser.add_argument('--no-gps', action='store_true',
-                        help='Force simulated GPS')
-    parser.add_argument('--time-accel', type=float, default=600.0,
-                        help='Time acceleration factor for simulation (default: 600x)')
+    parser = argparse.ArgumentParser(description="CubeSat HIL Terminal")
+    parser.add_argument(
+        "--port", type=str, default=None, help="Serial port for Pico (auto-detect if not specified)"
+    )
+    parser.add_argument("--sim", action="store_true", help="Run in simulation mode (no Pico)")
+    parser.add_argument("--viz", action="store_true", help="Enable 3D visualizer")
+    parser.add_argument("--log", action="store_true", help="Enable logging to file")
+    parser.add_argument("--no-gps", action="store_true", help="Force simulated GPS")
+    parser.add_argument(
+        "--time-accel",
+        type=float,
+        default=600.0,
+        help="Time acceleration factor for simulation (default: 600x)",
+    )
     args = parser.parse_args()
 
     logger = setup_logging(args.log)
@@ -273,7 +277,7 @@ def main():
                 latitude=gps_position.lat,
                 longitude=gps_position.lon,
                 altitude_km=gps_position.alt_m / 1000.0,
-                valid=gps_position.valid
+                valid=gps_position.valid,
             )
 
             terminal_ui.update(telemetry_data, gps_data, connection_state, sim_time)
@@ -282,10 +286,14 @@ def main():
             if visualizer is not None:
                 try:
                     visualizer.update(
-                        position=(gps_data.latitude, gps_data.longitude, gps_data.altitude_km * 1000),
+                        position=(
+                            gps_data.latitude,
+                            gps_data.longitude,
+                            gps_data.altitude_km * 1000,
+                        ),
                         euler_deg=tuple(telemetry_data.euler_deg),
                         mtq_moment=tuple(telemetry_data.mtq_moment),
-                        rw_speed=tuple(telemetry_data.rw_speed)
+                        rw_speed=tuple(telemetry_data.rw_speed),
                     )
                 except Exception as e:
                     logger.warning(f"Visualizer update error: {e}")
@@ -294,11 +302,11 @@ def main():
             if command:
                 logger.info(f"Received command: {command}")
 
-                if command == 'Q':
+                if command == "Q":
                     terminal_ui.print_message("Quit requested")
                     break
 
-                elif command == '1':
+                elif command == "1":
                     mode = FlightMode.FM_DETUMBLE
                     if pico_comm and not args.sim:
                         pico_comm.send_command(CommandBuilder.set_mode(mode))
@@ -306,7 +314,7 @@ def main():
                     telemetry_data.flight_mode = "DETUMBLE"
                     terminal_ui.print_message(f"Mode: DETUMBLE")
 
-                elif command == '2':
+                elif command == "2":
                     mode = FlightMode.FM_SAFE
                     if pico_comm and not args.sim:
                         pico_comm.send_command(CommandBuilder.set_mode(mode))
@@ -314,7 +322,7 @@ def main():
                     telemetry_data.flight_mode = "SAFE"
                     terminal_ui.print_message(f"Mode: SAFE")
 
-                elif command == '3':
+                elif command == "3":
                     mode = FlightMode.FM_NOMINAL
                     if pico_comm and not args.sim:
                         pico_comm.send_command(CommandBuilder.set_mode(mode))
@@ -322,7 +330,7 @@ def main():
                     telemetry_data.flight_mode = "NOMINAL"
                     terminal_ui.print_message(f"Mode: NOMINAL")
 
-                elif command == '4':
+                elif command == "4":
                     mode = FlightMode.FM_DIAGNOSTIC
                     if pico_comm and not args.sim:
                         pico_comm.send_command(CommandBuilder.set_mode(mode))
@@ -330,7 +338,7 @@ def main():
                     telemetry_data.flight_mode = "DIAGNOSTIC"
                     terminal_ui.print_message(f"Mode: DIAGNOSTIC")
 
-                elif command == '5':
+                elif command == "5":
                     mode = FlightMode.FM_PAYLOAD
                     if pico_comm and not args.sim:
                         pico_comm.send_command(CommandBuilder.set_mode(mode))
@@ -338,12 +346,12 @@ def main():
                     telemetry_data.flight_mode = "PAYLOAD"
                     terminal_ui.print_message(f"Mode: PAYLOAD")
 
-                elif command == '6':
+                elif command == "6":
                     if pico_comm and not args.sim:
                         pico_comm.send_command(CommandBuilder.reboot())
                     terminal_ui.print_message("Reboot command sent")
 
-                elif command == 'V':
+                elif command == "V":
                     if visualizer is None:
                         terminal_ui.print_message("Use --viz flag at startup")
                     elif not visualizer._open:
@@ -351,12 +359,13 @@ def main():
                     else:
                         try:
                             import matplotlib.pyplot as plt
+
                             plt.pause(0.01)
                             terminal_ui.print_message("Visualizer rendered")
                         except Exception as e:
                             terminal_ui.print_message(f"Render error: {e}")
 
-                elif command == 'R':
+                elif command == "R":
                     if visualizer is not None:
                         if visualizer.is_recording:
                             visualizer.stop_recording()
@@ -365,7 +374,7 @@ def main():
                             filename = visualizer.start_recording()
                             terminal_ui.print_message(f"Recording: {filename}")
 
-                elif command == 'S':
+                elif command == "S":
                     if not args.sim:
                         args.sim = True
                         connection_state = CONNECTION_SIMULATION
@@ -374,7 +383,7 @@ def main():
                             pico_comm = None
                         terminal_ui.print_message("Switched to simulation mode")
 
-                elif command == 'L':
+                elif command == "L":
                     args.log = not args.log
                     terminal_ui.print_message(f"Logging: {'ON' if args.log else 'OFF'}")
 
@@ -397,5 +406,5 @@ def main():
         logger.info("Shutdown complete")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
