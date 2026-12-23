@@ -1,157 +1,101 @@
 # CubeSat HIL Simulator
 
-Port of `attitude_dynamics.c` + IGRF model for Hardware-in-the-Loop (HIL) testing.
+Kinematic and environmental simulation for CubeSat HIL testing: attitude
+dynamics, magnetic field and magnetorquer torque, power/EPS, thermal model,
+sensor emulation, and the HIL serial interface. Emission of telemetry to the
+broker and the realtime HIL pipeline are provided here as well.
 
 ## Files
 
-| File | Description |
-|---|---|
-| `attitude_dynamics.py` | Port of `attitude_dynamics.c` — RK2 integration |
-| `magnetic_model.py` | IGRF-13 (fallback simple dipole) + magnetorquer torque |
-| `hil_interface.py` | Serial interface to actuator emulators |
-| `hil_simulator.py` | Main HIL loop (20 Hz) |
-| `plot_telemetry.py` | Post-sim telemetry visualization from `.jsonl` logs |
-
-## Installation
-
-```bash
-pip install -r requirements.txt
-```
+| File | Purpose |
+|------|---------|
+| `hil_simulator.py` | Main HIL simulator loop, actuator interface and JSONL logging |
+| `attitude_dynamics.py` | Attitude and rate dynamics (RK2) |
+| `magnetic_model.py` | IGRF/dipole magnetic field and magnetorquer torque |
+| `power_model.py` | Electrical power system and battery state of charge |
+| `thermal_model.py` | Orbital thermal model |
+| `hil_interface.py` | Serial/stub actuator interface |
+| `sensor_emulator.py` | IMU, magnetometer and temperature emulation |
+| `plot_telemetry.py` | JSONL telemetry plotting |
+| `realtime_hil.py` | Ground-station/mock telemetry pipeline with `GpsHybrid` and broker publishing |
+| `cubesat_full_sim.py` | Legacy standalone mission-lifecycle simulation (not started by the launcher) |
 
 ## Usage
 
-### Stub mode (no hardware — development)
+Run from this directory:
 
 ```bash
-# Detumble scenario (high initial angular rates)
-python hil_simulator.py --stub --scenario detumble --duration 120
-
-# Step attitude command scenario
-python hil_simulator.py --stub --scenario step --duration 60
-
-# Momentum wheel saturation scenario
-python hil_simulator.py --stub --scenario momentum_sat --duration 180
+python hil_simulator.py [options]
 ```
 
-### Serial mode (with Arduino/Pico emulator)
+### Options
+
+| Flag | Description |
+|------|-------------|
+| `--stub` | Use the stub actuator interface (no serial port) |
+| `--port PORT` | Serial port for the actuator interface |
+| `--baud RATE` | Serial baud rate (default `115200`) |
+| `--scenario NAME` | `detumble`, `step`, `momentum_sat`, `zero` |
+| `--duration SECONDS` | Simulation duration |
+| `--log FILE` | Write JSONL telemetry log |
+| `--list-ports` | List available serial ports |
+| `--enable-sensors` | Enable sensor emulation |
+| `--no-igrf` | Use dipole magnetic model instead of IGRF |
+| `--no-sensor-noise` | Disable sensor noise |
+| `--beta-angle DEG` | Sun/beta angle for the orbital environment |
+
+Example:
 
 ```bash
-# List serial ports
-python hil_simulator.py --list-ports
-
-# Connect emulator and run scenario
-python hil_simulator.py --port /dev/ttyUSB0 --scenario detumble
+../../../.venv/bin/python hil_simulator.py \
+  --scenario detumble --duration 60 --log run.jsonl
 ```
 
-### Visualize results
+## Realtime HIL pipeline
+
+`realtime_hil.py` consumes satellite telemetry (mock or ground-station serial),
+optionally fuses it with the simulation, publishes to the broker, and logs
+JSONL:
 
 ```bash
-python plot_telemetry.py hil_log_detumble_20260314_120000.jsonl
+../../../.venv/bin/python realtime_hil.py --mock --publish --duration 30
+../../../.venv/bin/python realtime_hil.py --gs --port /dev/ttyACM0 --publish
 ```
 
-## Serial protocol (emulator -> PC)
+Useful flags: `--mock`, `--gs`, `--port`, `--publish`, `--broker-host`,
+`--broker-port`, `--fusion {init,sync,compare}`, `--sync-interval`,
+`--duration`, `--log`, `--no-log`, `--list-ports`.
 
-JSON line at 20 Hz, 115200 baud:
+## Telemetry log fields
 
-```json
-{"rw": [0.0005, -0.0003, 0.0001], "mtq": [0.05, 0.0, -0.02], "ts": 123456}
-```
+`hil_simulator.py` writes JSONL records whose base keys are:
 
-- `rw`: reaction wheel torques [N·m] per axis
-- `mtq`: magnetorquer dipole [A·m²] per axis
-- `ts`: OBC timestamp [ms]
+| Key | Meaning |
+|-----|---------|
+| `t` | Simulation time (s) |
+| `euler_deg` | Attitude Euler angles (degrees) |
+| `rates_deg_s` | Body rates (degrees/s) |
+| `rw_torque_Nm` | Reaction-wheel torque (N·m) |
+| `mtq_dipole_Am2` | Magnetorquer dipole moment (A·m²) |
+| `B_body_nT` | Body-frame magnetic field (nT) |
+| `lat`, `lon` | Sub-satellite latitude/longitude (degrees) |
 
-## Test scenarios
+Optional keys:
 
-| Scenario | Description | Verified requirements |
-|---|---|---|
-| `zero` | Zero initial conditions | Baseline stability |
-| `detumble` | High angular rates | FR-6, FR-9, B-dot |
-| `step` | Attitude step command | FR-4, T-CLS-01..06 |
-| `momentum_sat` | Saturation of reaction wheels | FR-5, T-MDT-01..05 |
+- Power: `power_soc`, `power_state`, `power_generated_W`, `power_consumed_W`
+- Thermal: `thermal_temp_C`, `thermal_state`, `thermal_gain_W`, `thermal_loss_W`
+- Sensors: `imu_accel_m_s2`, `imu_gyro_rad_s`, `mag_body_ut`, `temperature_C`
 
-## Architecture diagram
+`realtime_hil.py` logs `t`, `sim_euler_deg`, `sim_rates_deg_s`, and when real
+data is present `real_euler_deg` and `real_rates_deg_s`.
 
-> Add optional image in `docs/architecture.png` for visual diagram.
+## Tests
 
-```
-┌────────────────────┐
-│ hil_simulator.py   │
-│ (main loop)        │
-└─────────┬──────────┘
-          │
- ┌────────┴─────────┐
- │                  │
-▼▼                ▼▼
-attitude_      magnetic_
-dynamics.py    model.py
-▼▼                ▼▼
-hil_interface.py  plot_telemetry.py
-```
-
-## Dependency table
-
-| Package      | Purpose                        |
-|-------------|-----------------------------------|
-| numpy       | Numerical computation            |
-| pyserial    | Serial communication (hardware)   |
-| matplotlib  | Plotting telemetry               |
-| ppigrf      | IGRF-13 magnetic model (optional)|
-
-## Log format `.jsonl`
-
-Each line is JSON with:
-- `t`: time (s)
-- `euler_deg`: Euler angles [roll, pitch, yaw] (°)
-- `rates_deg_s`: angular rates (°/s)
-- `rw_torque`: reaction wheel torque (N·m)
-- `mtq_dipole`: magnetorquer dipole (A·m²)
-- `B_body`: body-frame magnetic field (T)
-- `lat`, `lon`: orbital position (°)
-
-## Extension guide
-
-To add new models, scenarios or hardware support:
-1. Add a new model file in the repo root.
-2. Import and hook it into `hil_simulator.py`.
-3. Add scenario details in `SCENARIOS`.
-4. Document behavior in this README.
-
-## Running tests
+From this directory:
 
 ```bash
-python -m unittest discover tests
+../../../.venv/bin/python -m pytest tests
 ```
 
-## Docker-based development
-
-Build image:
-
-```bash
-docker build -t cubesat-sim .
-```
-
-Run tests + coverage + lint:
-
-```bash
-docker run --rm -v "$PWD":/app -w /app cubesat-sim
-```
-
-Run just tests (interactive container):
-
-```bash
-docker run --rm -v "$PWD":/app -w /app -it cubesat-sim bash
-pytest --cov=./ --cov-report=term-missing
-```
-
-### Lint commands
-
-```bash
-flake8 .
-black --check .
-mypy .
-```
-
----
-
-For more detail, consult module docstrings and in-code comments.
+The suite covers the attitude, magnetic, power, thermal, sensor, interface,
+logging and simulator modules.
