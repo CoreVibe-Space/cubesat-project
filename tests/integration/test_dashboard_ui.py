@@ -120,6 +120,17 @@ class TestDashboardIntegration:
             content = response.data.decode()
             assert "html" in content.lower() or "<body" in content
 
+    def test_server_serves_dashboard_route(self):
+        """Server should serve the dashboard at /dashboard as documented."""
+        from telemetrium_server import create_app
+
+        app = create_app()
+        with app.test_client() as client:
+            response = client.get("/dashboard")
+            assert response.status_code == 200
+            content = response.data.decode()
+            assert "CubeSat Telemetry Dashboard" in content or "<body" in content.lower()
+
     def test_server_serves_static_files(self):
         """Server should serve static CSS and JS files."""
         from telemetrium_server import create_app

@@ -571,10 +571,10 @@ def _register_routes(app: Any) -> None:
     def dashboard():
         """Serve dashboard HTML."""
         import os
+        from flask import send_from_directory
 
         dashboard_dir = os.path.join(os.path.dirname(__file__), "dashboard")
-        index_path = os.path.join(dashboard_dir, "index.html")
-        return app.send_static_file(index_path.replace("/static", "/dashboard/static"))
+        return send_from_directory(dashboard_dir, "index.html")
 
     @app.route("/")
     def index():
