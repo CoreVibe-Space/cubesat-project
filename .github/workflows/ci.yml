@@ -45,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Run root HIL and ground-station tests
-        run: pytest tests/ -q --no-cov
+        run: python -m pytest tests/ -q --no-cov
 
   test-microservices:
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Run microservices tests
-        run: cd ground-station/microservices && pytest tests -q --no-cov
+        run: cd ground-station/microservices && python -m pytest tests -q --no-cov
 
   test-simulation:
     runs-on: ubuntu-latest
@@ -69,7 +69,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Run simulation tests
-        run: cd ground-station/simulation && pytest tests -q --no-cov
+        run: cd ground-station/simulation && python -m pytest tests -q --no-cov
 
   test-cubesat-sim:
     runs-on: ubuntu-latest
@@ -81,7 +81,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Run cubesat-sim tests
-        run: cd ground-station/simulation/cubesat-sim && pytest tests -q --no-cov
+        run: cd ground-station/simulation/cubesat-sim && python -m pytest tests -q --no-cov
 
   actuator-emulator-doc-check:
     runs-on: ubuntu-latest
