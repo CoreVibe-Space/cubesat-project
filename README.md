@@ -89,8 +89,10 @@ cd ground-station/simulation/cubesat-sim
 ```
 
 The dashboard is served at `http://localhost:5000/dashboard` by default
-(`--server-port` selects another port). The microservices launcher can also be
-run directly from `ground-station/`:
+(`--server-port` selects another port; if the port is busy — for example macOS
+AirPlay Receiver on 5000 — `start_hil.py` picks the next free port and prints
+the URL). The microservices launcher can also be run directly from
+`ground-station/`:
 
 ```bash
 cd ground-station

@@ -41,6 +41,9 @@ First public release under the CoreVibe Space organization.
 - Broker unsubscribe validation, bare exception handling, and orbital state
   locking.
 - Ground-station server pass elevation calculation.
+- `/dashboard` route now serves the dashboard HTML (previously returned 404).
+- Sensor emulator magnetometer readings are scalar floats, fixing JSONL logging
+  with `hil_simulator.py --enable-sensors`.
 - Type-checking debt in core modules; optional GUI viewers are explicitly
   excluded from strict scope.
 
