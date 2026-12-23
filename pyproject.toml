@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
 authors = [
-    {name = "CubeSat Team", email = "cubesat@example.com"}
+    {name = "CoreVibeSpace", email = "contact@corevibespace.dpdns.org"}
 ]
 keywords = ["cubesat", "hil", "simulation", "embedded", "space"]
 classifiers = [
