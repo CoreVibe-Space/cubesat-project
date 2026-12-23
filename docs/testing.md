@@ -50,7 +50,7 @@ Results verified on 2026-12-23 with Python 3.12.16:
 
 | Suite | Result |
 |-------|--------|
-| Root (`tests/`) | 633 passed, 10 skipped |
+| Root (`tests/`) | 634 passed, 10 skipped |
 | Cubesat-sim | 59 passed |
 | Simulation | 19 passed |
 | Microservices | 17 passed |

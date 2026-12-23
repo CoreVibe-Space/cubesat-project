@@ -183,7 +183,30 @@ def find_free_port(preferred_port: int, host: str = "127.0.0.1", max_tries: int 
     return preferred_port
 
 
+def acquire_single_instance_lock():
+    """Prevent two start_hil.py stacks from sharing the broker/serial port."""
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - non-POSIX platform
+        return None
+    import tempfile
+
+    lock_path = os.path.join(tempfile.gettempdir(), "cubesat_project_start_hil.lock")
+    handle = open(lock_path, "w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        print(
+            "\033[91m[ERROR] Another start_hil.py instance is already running. "
+            "Stop it before starting a second stack.\033[0m"
+        )
+        sys.exit(1)
+    return handle
+
+
 def main():
+    _lock_handle = acquire_single_instance_lock()
     parser = argparse.ArgumentParser(description="Launch CubeSat HIL Environment")
     parser.add_argument(
         "--port", default=DEFAULT_PORT, help=f"Serial port for HIL (default: {DEFAULT_PORT})"
