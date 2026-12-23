@@ -28,7 +28,7 @@ As this is aerospace flight software under active development, **only the `main`
 
 Report security vulnerabilities via:
 - **Email**: [contact@corevibespace.dpdns.org](mailto:contact@corevibespace.dpdns.org)
-- **GitHub Security Advisories**: Use the ["Report a vulnerability"](https://github.com/CoreVibeSpace/cubesat-project/security/advisories/new) tab in the Security section of this repository
+- **GitHub Security Advisories**: Use the ["Report a vulnerability"](https://github.com/CoreVibe-Space/cubesat-project/security/advisories/new) tab in the Security section of this repository
 - **Encrypted communication**: GPG key available upon request
 
 ### Response Timeline
