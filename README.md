@@ -127,4 +127,4 @@ See [Testing Documentation](docs/testing.md) for detailed strategy.
 
 ## License
 
-MIT License - See individual repositories for specific licensing terms.
+MIT License - See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
