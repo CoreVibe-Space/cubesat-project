@@ -576,6 +576,7 @@ class GroundStationLink(SatelliteLinkBase):
 
         # Battery SoC (0-100% from HC12, convert to 0.0-1.0 float)
         data.battery_soc = float(payload.get("bat", 0)) / 100.0
+        data.obc_battery_soc = data.battery_soc
 
         data.received = True
         return data
@@ -636,6 +637,10 @@ class GroundStationLink(SatelliteLinkBase):
         data.current = int(g[15])  # p: current_ma
         data.power = int(g[16])  # p: power_mw
         data.battery_mv = int(g[17])  # b: battery_mv (ADC0 raw)
+        soc = lipo_1s_soc_percent(data.battery_mv)
+        if soc is not None:
+            data.battery_soc = soc / 100.0
+            data.obc_battery_soc = data.battery_soc
 
         data.solar_voltage_mv = int(g[18])  # sp: solar_voltage_mv
         data.solar_current = int(g[19])  # sp: solar_current_ma
@@ -796,6 +801,7 @@ class GroundStationLink(SatelliteLinkBase):
                     soc = lipo_1s_soc_percent(data.battery_mv)
                     if soc is not None:
                         data.battery_soc = soc / 100.0
+                    data.obc_battery_soc = data.battery_soc
 
                 solar_v_match = re.search(r"\bSolarV=([-\d]+)mV", line)
                 if solar_v_match:
@@ -1113,8 +1119,9 @@ def main():
                 if solar_mA == 0:
                     solar_mA = int(150 + 100 * abs(np.sin(t * 0.2)))
 
-                # Save OBC original battery_soc before power model override
-                real_data.obc_battery_soc = real_data.battery_soc
+                # OBC battery SoC is captured by the satellite link parser
+                # (real_data.obc_battery_soc); do not overwrite it with the
+                # simulated power-model value on repeated loop iterations.
 
                 # Step power model for battery SoC (overrides with simulated value)
                 if _orbital_power is not None:

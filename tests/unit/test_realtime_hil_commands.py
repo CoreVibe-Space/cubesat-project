@@ -158,11 +158,13 @@ class TestGroundStationLinkBattery:
         latest = self._parse(self._line_with_battery(3800))
         assert latest.battery_mv == 3800
         assert latest.battery_soc == pytest.approx(0.60)
+        assert latest.obc_battery_soc == pytest.approx(0.60)
 
     def test_out_of_range_voltage_leaves_soc_unknown(self):
         latest = self._parse(self._line_with_battery(4892))
         assert latest.battery_mv == 4892
         assert latest.battery_soc == 0.0
+        assert latest.obc_battery_soc == 0.0
 
 
 class TestGroundStationLinkHumanGps:
