@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format is
+based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
+project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+First public release under the CoreVibe Space organization.
+
+### Added
+
+- Ground-station stack: HIL terminal, broker, telemetry bridge, telemetry
+  server and dashboard, OBC simulator, orbital simulator, ground-station
+  server, and service launcher.
+- Unified GPS data flow from `GpsHybrid` through the broker `orbital_state`
+  topic into OBC telemetry packets.
+- `scripts/bootstrap.sh` for reproducible Python 3.12 development setup, with
+  complete runtime and development requirement declarations.
+- MIT license, third-party notices, security policy, contribution guide, code of
+  conduct, issue/PR templates, and module status documentation.
+- Tests covering the HIL pipeline, broker, bridge, telemetry server, GPS flow,
+  orbital propagators, and simulation models.
+
+### Changed
+
+- Consolidated orbital propagation on `KeplerianPropagator`; the orbital
+  simulator reuses it while preserving the SGP4 and simple propagator APIs.
+- Telemetry bridge accepts both nested `real` and flat telemetry payloads and
+  normalizes `obc_battery_soc` to integer percent.
+- Project metadata and repository identity aligned with CoreVibe Space;
+  development history was cleaned before publication.
+
+### Fixed
+
+- HC-12 telemetry parsing when a valid CRC is received.
+- Realtime HIL `sync` fusion initialization and interval argument handling.
+- Launcher viewer registry and `--viewer3d` help text.
+- Broker unsubscribe validation, bare exception handling, and orbital state
+  locking.
+- Ground-station server pass elevation calculation.
+- Type-checking debt in core modules; optional GUI viewers are explicitly
+  excluded from strict scope.
+
+### Removed
+
+- Duplicate `SimulatedOrbit` class from the HIL terminal (replaced by
+  `GpsHybrid`).
+- Internal planning and agent-workflow artifacts from the published tree and
+  history.
