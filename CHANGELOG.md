@@ -46,6 +46,9 @@ First public release under the CoreVibe Space organization.
 - Realtime HIL now buffers partial broker frames, queues burst commands,
   answers broker heartbeats, reconnects after a lost broker connection, and
   captures only `[CMD]` command responses instead of boot/diagnostic lines.
+- Human-readable OBC telemetry now parses `GPS=OK` fix fields (`Lat`, `Lon`,
+  `Alt`, `Sats`) plus battery/solar voltage values; the bridge forwards GPS
+  satellite counts to HC-12 packets.
 - Type-checking debt in core modules; optional GUI viewers are explicitly
   excluded from strict scope.
 

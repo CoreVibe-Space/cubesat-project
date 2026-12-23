@@ -768,14 +768,42 @@ class GroundStationLink(SatelliteLinkBase):
                 if sol_match:
                     data.solar_current = int(sol_match.group(1))
 
-                gps_lat_match = re.search(r"gps_lat=([-\d.]+)", line)
-                gps_lon_match = re.search(r"gps_lon=([-\d.]+)", line)
-                gps_fix = "GPS=FIX" in line or "GPS=FIXED" in line
+                gps_lat_match = re.search(r"gps_lat=([-\d.]+)", line) or re.search(
+                    r"\bLat=([-\d.]+)", line
+                )
+                gps_lon_match = re.search(r"gps_lon=([-\d.]+)", line) or re.search(
+                    r"\bLon=([-\d.]+)", line
+                )
+                gps_fix = "GPS=OK" in line or "GPS=FIX" in line or "GPS=FIXED" in line
 
                 if gps_lat_match and gps_lon_match and gps_fix:
                     data.gps_valid = True
                     data.gps_lat = float(gps_lat_match.group(1))
                     data.gps_lon = float(gps_lon_match.group(1))
+
+                alt_match = re.search(r"\bAlt=([-\d.]+)", line)
+                if data.gps_valid and alt_match:
+                    data.gps_alt = float(alt_match.group(1))
+
+                sats_match = re.search(r"\bSats=(\d+)", line)
+                if sats_match:
+                    data.gps_satellites = int(sats_match.group(1))
+
+                bat_match = re.search(r"\bBat=([-\d]+)mV", line)
+                if bat_match:
+                    data.battery_mv = int(bat_match.group(1))
+
+                solar_v_match = re.search(r"\bSolarV=([-\d]+)mV", line)
+                if solar_v_match:
+                    data.solar_voltage_mv = int(solar_v_match.group(1))
+
+                solar_i_match = re.search(r"\bSolarI=([-\d]+)mA", line)
+                if solar_i_match:
+                    data.solar_current = int(solar_i_match.group(1))
+
+                solar_p_match = re.search(r"\bSolarP=([-\d]+)mW", line)
+                if solar_p_match:
+                    data.solar_power_mw = int(solar_p_match.group(1))
 
                 data.received = True
                 return data
