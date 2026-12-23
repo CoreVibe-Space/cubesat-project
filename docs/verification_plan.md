@@ -46,7 +46,7 @@ Verified on 2026-12-23 with Python 3.12.16 in `.venv`:
 
 | Check | Result |
 |-------|--------|
-| Root suite `pytest tests/` | 612 passed, 10 skipped |
+| Root suite `pytest tests/` | 633 passed, 10 skipped |
 | `cubesat-sim` suite | 59 passed |
 | `simulation` suite | 19 passed |
 | `microservices` suite | 17 passed |

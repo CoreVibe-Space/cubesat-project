@@ -48,7 +48,10 @@ First public release under the CoreVibe Space organization.
   captures only `[CMD]` command responses instead of boot/diagnostic lines.
 - Human-readable OBC telemetry now parses `GPS=OK` fix fields (`Lat`, `Lon`,
   `Alt`, `Sats`) plus battery/solar voltage values; the bridge forwards GPS
-  satellite counts to HC-12 packets.
+  satellite counts and battery/solar fields (`b`, `sp`) in HC-12 packets.
+- Added an approximate 1S LiPo voltage-to-SoC estimator; the server publishes
+  `obc_battery_soc` only for plausible cell readings (2.5–4.35 V) and the
+  dashboard no longer falls back to bus voltage for battery voltage/SoC.
 - Type-checking debt in core modules; optional GUI viewers are explicitly
   excluded from strict scope.
 

@@ -32,6 +32,7 @@ _HIL_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "hil", "cubesat-
 if os.path.isdir(_HIL_PATH) and _HIL_PATH not in sys.path:
     sys.path.insert(0, _HIL_PATH)
 from gps_hybrid import GpsHybrid
+from protocol_hc12 import lipo_1s_soc_percent
 
 
 class FusionMode(Enum):
@@ -792,6 +793,9 @@ class GroundStationLink(SatelliteLinkBase):
                 bat_match = re.search(r"\bBat=([-\d]+)mV", line)
                 if bat_match:
                     data.battery_mv = int(bat_match.group(1))
+                    soc = lipo_1s_soc_percent(data.battery_mv)
+                    if soc is not None:
+                        data.battery_soc = soc / 100.0
 
                 solar_v_match = re.search(r"\bSolarV=([-\d]+)mV", line)
                 if solar_v_match:

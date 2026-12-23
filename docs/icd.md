@@ -62,9 +62,15 @@ before the `"c"` field is appended; `"c"` is two uppercase hex digits.
 | `sx` | float | Sun sensor X |
 | `sy` | float | Sun sensor Y |
 | `sol` | int | Solar current (mA) |
-| `bat` | int | Battery state of charge (0–100%) |
+| `bat` | int | Battery state of charge (0–100%, simulated unless noted) |
+| `b` | int | Raw battery-sense voltage (mV), optional |
+| `sp` | [int,int,int] | Solar voltage (mV), current (mA), power (mW), optional |
 | `f` | int | Flags bitmask |
 | `c` | string | CRC-8 hex |
+
+The server may estimate `obc_battery_soc` from `b` using an approximate 1S
+LiPo curve when the reading is a plausible cell voltage (2.5–4.35 V); readings
+outside that range (for example a 5 V boost rail) are left without a SoC.
 
 Example:
 
