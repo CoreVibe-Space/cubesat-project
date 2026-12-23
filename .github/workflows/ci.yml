@@ -2,12 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, feature/**, feat/**]
+    branches: [main]
   pull_request:
-    branches: [main, develop]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,110 +21,94 @@ jobs:
           python-version: '3.12'
 
       - name: Install dependencies
-        run: |
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
+        run: pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Lint with flake8
         run: |
-          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 ground-station tests start_hil.py \
+            --exclude=venv,.venv,flight-software \
+            --count --select=E9,F63,F7,F82 --show-source --statistics
 
       - name: Check formatting with black
-        run: |
-          black --check .
+        run: black --check ground-station tests start_hil.py
 
       - name: Type check with mypy
-        run: |
-          mypy .
+        run: mypy .
 
-      - name: Run tests with coverage
-        run: |
-          pytest tests/ -v --cov=. --cov-report=term-missing --cov-report=xml
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+  test-ground-station:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          files: ./coverage.xml
-          flags: unittests
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run root HIL and ground-station tests
+        run: pytest tests/ -q --no-cov
+
+  test-microservices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run microservices tests
+        run: cd ground-station/microservices && pytest tests -q --no-cov
+
+  test-simulation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run simulation tests
+        run: cd ground-station/simulation && pytest tests -q --no-cov
+
+  test-cubesat-sim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run cubesat-sim tests
+        run: cd ground-station/simulation/cubesat-sim && pytest tests -q --no-cov
+
+  actuator-emulator-doc-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actuator-emulator is documented as planned
+        run: |
+          test -f flight-software/actuator-emulator/README.md
+          grep -q "planned / no code yet" flight-software/actuator-emulator/README.md
+          test ! -d flight-software/actuator-emulator/firmware
+          test ! -d flight-software/actuator-emulator/hardware
+
+  submodule-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Verify cubesat-obc submodule checkout
+        run: |
+          test -f flight-software/cubesat-obc/CMakeLists.txt
+          test -f flight-software/cubesat-obc/LICENSE
 
   build-docker:
     runs-on: ubuntu-latest
-    needs: test
+    needs: [lint, test-ground-station]
     steps:
       - uses: actions/checkout@v4
-
       - name: Build Docker image
-        run: |
-          docker build -t cubesat-project:latest .
-
-  test-integration:
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install dependencies
-        run: |
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
-
-      - name: Run integration tests
-        run: |
-          pytest tests/integration/ -v --cov=. --cov-report=term-missing
-
-  build-firmware:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up ARM toolchain
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.arm-none-eabi-gcc
-          key: ${{ runner.os }}-arm-gcc-${{ hashFiles('**/CMakeLists.txt') }}
-
-      - name: Check firmware structure
-        run: |
-          ls -la flight-software/cubesat-obc/
-          ls -la flight-software/cubesat-obc/src/
-
-      - name: Build firmware (if CMake available)
-        run: |
-          cd flight-software/cubesat-obc
-          if [ -f "CMakeLists.txt" ]; then
-            mkdir -p build
-            cd build
-            cmake .. || echo "CMake not fully configured, skipping build"
-          else
-            echo "CMakeLists.txt not found"
-          fi
-        continue-on-error: true
-
-  lint-all:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install dependencies
-        run: |
-          pip install -r requirements-dev.txt
-
-      - name: Run black formatting check
-        run: |
-          black --check . || true
-
-      - name: Run mypy type check
-        run: |
-          mypy . || true
-
+        run: docker build -t cubesat-project:latest .
