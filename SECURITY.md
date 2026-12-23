@@ -1,116 +1,63 @@
 # Security Policy
 
-## Project Scope
+## Supported Scope
 
-This policy applies to the **CubeSat Project** unified flight software, hardware-in-the-loop (HIL) testing, and simulation framework. Components covered:
-
-- **Flight Software**: `flight-software/cubesat-obc/` (FreeRTOS-based OBC firmware for Raspberry Pi Pico 2W)
-- **Ground Station**: `ground-station/` (HIL interface, orbit/attitude simulator)
-- **Integration Tests**: `tests/` (HIL and simulation integration tests)
+This policy covers the **CoreVibe Space CubeSat Project** repository:
+flight software (`flight-software/cubesat-obc/` submodule and
+`flight-software/actuator-emulator/`), ground-station software
+(`ground-station/`), HIL and simulation tooling, and integration tests
+(`tests/`).
 
 ## Supported Versions
 
-As this is aerospace flight software under active development, **only the `main` branch receives security updates**.
+Only the `main` branch receives security fixes. Development branches and release
+tags are provided as-is.
 
-| Branch | Supported          |
-|--------|-------------------|
-| `main` | :white_check_mark: |
-| `dev`  | :warning: (best-effort) |
-| Other  | :x:               |
-
-**Note**: Release tags may be created for mission milestones, but security patches are always applied to `main` first and backported only for critical mission-specific releases.
+| Branch | Supported |
+|--------|-----------|
+| `main` | Yes |
+| Other branches | No |
 
 ## Reporting a Vulnerability
 
-### How to Report
+**Do not open a public GitHub issue for security vulnerabilities.**
 
-**DO NOT** open public GitHub issues for security vulnerabilities.
+Report privately through one of these channels:
 
-Report security vulnerabilities via:
+- **GitHub Security Advisories**: [Report a vulnerability](https://github.com/CoreVibe-Space/cubesat-project/security/advisories/new)
 - **Email**: [contact@corevibespace.dpdns.org](mailto:contact@corevibespace.dpdns.org)
-- **GitHub Security Advisories**: Use the ["Report a vulnerability"](https://github.com/CoreVibe-Space/cubesat-project/security/advisories/new) tab in the Security section of this repository
-- **Encrypted communication**: GPG key available upon request
 
-### Response Timeline
+Please include the affected component and commit, steps to reproduce, impact,
+and any proof-of-concept details needed to validate the report. Do not include
+real credentials, private keys, or third-party personal data.
 
-| Phase | Timeline |
-|-------|----------|
-| Initial acknowledgment | Within **48 hours** |
-| Triage and initial assessment | Within **1 week** |
-| Status update (if under investigation) | Every **2 weeks** |
-| Resolution or mitigation | **Case-by-case** (mission-critical issues: **72 hours**) |
+## What to Expect
 
-### What to Expect
+This is a volunteer-maintained open-source project and there is no guaranteed
+response SLA. Maintainers will acknowledge valid reports, assess impact, and
+coordinate a fix and disclosure timeline with the reporter on a best-effort
+basis. Public disclosure is requested only after a fix or mitigation is
+available, unless the reporter and maintainers agree otherwise.
 
-#### If the vulnerability is **ACCEPTED**:
-1. You'll receive confirmation and a tentative fix timeline
-2. We'll coordinate a private disclosure timeline with you
-3. You may be credited in the security advisory (unless you prefer anonymity)
-4. CVE assignment will be requested if the vulnerability affects downstream users
+## Out of Scope
 
-#### If the vulnerability is **DECLINED**:
-1. You'll receive a detailed explanation of why it was not classified as a security issue
-2. If appropriate, we may address it as a regular bug fix
-3. You may request a second review by providing additional technical evidence
+The following are generally out of scope for this repository:
 
-#### If the vulnerability is **OUT OF SCOPE**:
-- Issues in third-party dependencies (FreeRTOS, mbedtls, pico-sdk) should be reported to their respective maintainers:
-  - **FreeRTOS**: [FreeRTOS Security](https://www.freertos.org/security.html)
-  - **mbedtls**: [TrustedFirmware Security](https://developer.trustedfirmware.org/w/mbedtls/security/)
-  - **Raspberry Pi Pico SDK**: [Report via GitHub](https://github.com/raspberrypi/pico-sdk/security)
+- Vulnerabilities in third-party dependencies (FreeRTOS-Kernel, libcsp,
+  pico-sdk, TinyUSB, Python packages). Report those to their upstream
+  maintainers; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Denial of service in local simulation or test environments.
+- Physical security of ground-station hardware or the CubeSat platform.
+- Social engineering attacks.
+- Issues that require physical access to the OBC/SWD/JTAG during development.
 
-### Scope and Out of Scope
+## Security Notes for This Project
 
-#### In Scope:
-- Authentication/authorization bypasses in ground station software
-- Buffer overflows or memory corruption in flight software
-- Command injection in HIL interfaces
-- Cryptographic weaknesses in communication protocols
-- Improper input validation affecting flight dynamics calculations
-- hardcoded credentials or weak secrets
-
-#### Out of Scope:
-- Third-party dependencies (see above)
-- Denial of service in simulation environments (expected in testing)
-- Physical security of ground station hardware
-- Social engineering attacks
-- Issues requiring physical access to the CubeSat (by design, OBC is accessible via SWD/JTAG during development)
-
-## Security Considerations for Space Software
-
-### Flight Software (OBC)
-- Runs on **FreeRTOS** with limited memory protection
-- Communicates via **UART/SPI/I2C** — physical access required for most attacks
-- No network stack on current hardware (Raspberry Pi Pico 2W)
-- Future: WiFi/BLE modules will require additional security review
-
-### Ground Station
-- Python-based HIL interface with serial communication
-- Simulator runs locally (no network exposure by default)
-- Ensure proper input validation for telemetry/command packets
-
-### Hardware-in-the-Loop (HIL)
-- Emulator runs on trusted local networks
-- Physical access to serial ports required for exploitation
-- Review `protocol_binary.py` and `pico_comm.py` for boundary checks
-
-## Mission-Critical Classifications
-
-| Severity | Impact | Response |
-|----------|--------|----------|
-| **CRITICAL** | Loss of attitude control, orbital insertion failure, hardware damage | **72 hours** |
-| **HIGH** | Telemetry corruption, command injection, safe mode trigger | **1 week** |
-| **MEDIUM** | Information disclosure, non-critical data manipulation | **1 month** |
-| **LOW** | Debug endpoint exposure, verbose error messages | Next release |
-
-## Recognition
-
-Contributors who responsibly disclose valid security vulnerabilities may be acknowledged in:
-- Security advisories (with permission)
-- A `SECURITY-THANKS.md` file (if created)
-- Mission post-launch reports (for significant findings)
-
----
-
-**Last Updated**: December 2026  
-**Policy Version**: 1.0
+- Ground-station software is a set of local desktop/HIL processes; the broker,
+  REST API, and dashboard bind to localhost by default and have no
+  authentication layer. Do not expose them to untrusted networks.
+- The broker protocol, serial links, and dashboard API are designed for a
+  trusted lab environment. Treat captured telemetry logs as potentially
+  sensitive mission data.
+- The `flight-software/cubesat-obc` firmware submodule has its own repository
+  and security process.
