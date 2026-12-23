@@ -163,7 +163,7 @@ class OrbitalPosition:
             try:
                 date = datetime.now(UTC).replace(tzinfo=None)
                 Be, Bn, Bu = get_igrf(lon_deg, lat_deg, alt_km, date)
-                return np.array([Bn * 1e-9, Be * 1e-9, -Bu * 1e-9])
+                return np.asarray([Bn * 1e-9, Be * 1e-9, -Bu * 1e-9], dtype=float).reshape(-1)[:3]
             except Exception:
                 pass
 

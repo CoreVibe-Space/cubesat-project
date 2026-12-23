@@ -333,6 +333,14 @@ class TestSensorEmulatorReadMag:
         data = emulator.read_mag()
         assert data.timestamp_us > 0
 
+    def test_read_mag_fields_are_scalars(self):
+        """Magnetometer components must be scalar floats (JSON-loggable)."""
+        emulator = SensorEmulator(add_noise=False)
+        data = emulator.read_mag()
+        for value in (data.mx, data.my, data.mz):
+            assert np.isscalar(value) or isinstance(value, (float, np.floating))
+            round(float(value), 3)
+
 
 class TestSensorEmulatorReadTemp:
     """Test temperature reading functionality."""
