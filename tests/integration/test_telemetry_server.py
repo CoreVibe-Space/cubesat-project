@@ -20,6 +20,22 @@ sys.path.insert(
 from protocol_hc12 import HC12Parser, HC12Telemetry
 
 
+def test_store_coalesces_same_timestamp():
+    """Bridge and broker paths for the same OBC sample share one record."""
+    from telemetrium_server import TelemetryStore
+
+    store = TelemetryStore()
+    first = HC12Telemetry(timestamp=100, temperature=25.0, satellites=9)
+    second = HC12Telemetry(timestamp=100, temperature=26.0, satellites=9)
+    store.add(first)
+    store.add(second)
+
+    items = store.get_all()
+    assert len(items) == 1
+    assert items[0]["temperature"] == pytest.approx(26.0)
+    assert items[0]["satellites"] == 9
+
+
 class TestTelemetryServerApp:
     """Tests for Flask-SocketIO app initialization."""
 

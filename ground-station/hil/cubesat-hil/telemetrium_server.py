@@ -74,8 +74,22 @@ class TelemetryStore:
     _buffer: deque = field(default_factory=lambda: deque(maxlen=1000))
 
     def add(self, telemetry: HC12Telemetry) -> None:
-        """Add telemetry to buffer."""
-        self._buffer.append(telemetry.to_dict())
+        """Add telemetry to buffer, coalescing duplicate samples.
+
+        The server receives telemetry both from the HTTP bridge and directly
+        from the broker topic; both paths describe the same OBC timestamp.
+        Keep one buffered record per timestamp and preserve route metadata
+        (``is_real_hardware``, ``obc_battery_soc``) from the previous entry.
+        """
+        record = telemetry.to_dict()
+        if self._buffer and self._buffer[-1].get("timestamp") == record.get("timestamp"):
+            previous = self._buffer[-1]
+            for key in ("is_real_hardware", "obc_battery_soc"):
+                if key in previous and previous[key] is not None:
+                    record.setdefault(key, previous[key])
+            self._buffer[-1] = record
+            return
+        self._buffer.append(record)
 
     def get_all(self) -> list:
         """Get all telemetry as list."""

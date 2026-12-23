@@ -117,7 +117,8 @@ curl http://localhost:5000/api/latest
 - **Serial link resets or CRC diagnostics**: keep a single owner of the serial
   port. Running a second stack or opening the port in another monitor toggles
   DTR/reset on the ground-station MCU and can produce `[CRC FAIL]` diagnostics
-  and brief telemetry/command interruptions.
+  and brief telemetry/command interruptions. `start_hil.py` takes a local
+  single-instance lock and refuses to start a second stack.
 
 ## 6. Troubleshooting
 

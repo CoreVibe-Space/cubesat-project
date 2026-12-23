@@ -53,6 +53,9 @@ First public release under the CoreVibe Space organization.
 - Added an approximate 1S LiPo voltage-to-SoC estimator; the server publishes
   `obc_battery_soc` only for plausible cell readings (2.5–4.35 V) and the
   dashboard no longer falls back to bus voltage for battery voltage/SoC.
+- Telemetry server coalesces bridge/broker duplicates for the same OBC
+  timestamp; `start_hil.py` refuses to start a second instance sharing the
+  broker/serial port.
 - Type-checking debt in core modules; optional GUI viewers are explicitly
   excluded from strict scope.
 
