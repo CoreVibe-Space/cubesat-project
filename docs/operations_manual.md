@@ -111,7 +111,9 @@ curl http://localhost:5000/api/latest
   `.jsonl` and `.log` files as needed; they can grow during long simulations.
 - **Port conflicts**: change `--server-port`, `--viewer3d-port`, or
   `--broker-port`; `start_hil.py` selects the next free dashboard port
-  automatically.
+  automatically. On macOS, AirPlay Receiver occupies port 5000 by default: use
+  `--server-port` (or the port printed by `start_hil.py`) and open
+  `http://localhost:<port>/dashboard`.
 
 ## 6. Troubleshooting
 
