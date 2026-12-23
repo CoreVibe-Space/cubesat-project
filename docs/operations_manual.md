@@ -114,6 +114,10 @@ curl http://localhost:5000/api/latest
   automatically. On macOS, AirPlay Receiver occupies port 5000 by default: use
   `--server-port` (or the port printed by `start_hil.py`) and open
   `http://localhost:<port>/dashboard`.
+- **Serial link resets or CRC diagnostics**: keep a single owner of the serial
+  port. Running a second stack or opening the port in another monitor toggles
+  DTR/reset on the ground-station MCU and can produce `[CRC FAIL]` diagnostics
+  and brief telemetry/command interruptions.
 
 ## 6. Troubleshooting
 
