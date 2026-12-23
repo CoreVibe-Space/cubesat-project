@@ -125,6 +125,41 @@ class TestMockSatelliteLink:
 # ============================================================================ #
 
 
+class TestGroundStationLinkHumanGps:
+    """GroundStationLink parses GPS fix fields from the human-readable OBC line."""
+
+    def test_parses_human_line_gps_fix(self):
+        from realtime_hil import GroundStationLink
+
+        link = GroundStationLink("/dev/ttyUSB0")
+        mock_ser = MagicMock()
+        mock_ser.is_open = True
+        line = (
+            ">Mode=3 Roll=-0.1 Pitch=0.0 Yaw=-1.5 IMU=OK Temp=25.1C Hum=50.2% "
+            "Lux=8 RTC=1798056404 Sun=[0.30,0.27] Energy=0 GPS=OK Sats=9 "
+            "Lat=-34.78053 Lon=-58.28802 Alt=22 V=4892mV I=136mA P=665mW "
+            "Bat=4892mV SolarV=32mV SolarI=0mA SolarP=0mW ts=1722128 CRC=D"
+        )
+        data = (line + "\r\n").encode()
+        mock_ser.in_waiting = len(data)
+
+        def _read_available(_n):
+            mock_ser.in_waiting = 0
+            return data
+
+        mock_ser.read.side_effect = _read_available
+        link._ser = mock_ser
+
+        latest = link.get_latest()
+        assert latest is not None
+        assert latest.gps_valid is True
+        assert latest.gps_lat == pytest.approx(-34.78053)
+        assert latest.gps_lon == pytest.approx(-58.28802)
+        assert latest.gps_satellites == 9
+        assert latest.humidity == pytest.approx(50.2)
+        assert latest.lux == pytest.approx(8)
+
+
 class TestGroundStationLinkResponses:
     """GroundStationLink response capture filters non-command diagnostics."""
 

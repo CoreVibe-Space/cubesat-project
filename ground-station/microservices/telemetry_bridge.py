@@ -507,7 +507,7 @@ class TelemetryBridge:
                 hil_data.get("altitude", 0.0),
             ],
             "v": 1 if hil_data.get("gps_fix", 0) else 0,
-            "s": 0,
+            "s": int(hil_data.get("satellites", hil_data.get("gps_satellites", 0)) or 0),
             "p": [
                 hil_data.get("bus_voltage", 3300),
                 hil_data.get("current", 500),
@@ -616,7 +616,7 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
     gps_lon = obc_data.get("longitude", 0.0)
     gps_alt = obc_data.get("altitude", 0.0)
     gps_fix = 1 if obc_data.get("gps_fix", False) else 0
-    satellites = 0
+    satellites = int(obc_data.get("gps_satellites", obc_data.get("satellites", 0)) or 0)
 
     # Build packet without CRC
     packet_data = {
