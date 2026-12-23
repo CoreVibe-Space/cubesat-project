@@ -125,6 +125,46 @@ class TestMockSatelliteLink:
 # ============================================================================ #
 
 
+class TestGroundStationLinkBattery:
+    """GroundStationLink estimates 1S LiPo SoC from human-line battery voltage."""
+
+    @staticmethod
+    def _line_with_battery(battery_mv):
+        return (
+            ">Mode=3 Roll=-0.1 Pitch=0.0 Yaw=-1.5 IMU=OK Temp=25.1C Hum=50.2% "
+            f"Lux=8 RTC=1798056404 Sun=[0.30,0.27] Energy=0 GPS=OK Sats=9 "
+            "Lat=-34.78053 Lon=-58.28802 Alt=22 V=4892mV I=136mA P=665mW "
+            f"Bat={battery_mv}mV SolarV=32mV SolarI=0mA SolarP=0mW ts=1722128 CRC=D"
+        )
+
+    def _parse(self, line):
+        from realtime_hil import GroundStationLink
+
+        link = GroundStationLink("/dev/ttyUSB0")
+        mock_ser = MagicMock()
+        mock_ser.is_open = True
+        data = (line + "\r\n").encode()
+        mock_ser.in_waiting = len(data)
+
+        def _read_available(_n):
+            mock_ser.in_waiting = 0
+            return data
+
+        mock_ser.read.side_effect = _read_available
+        link._ser = mock_ser
+        return link.get_latest()
+
+    def test_valid_1s_voltage_sets_battery_soc(self):
+        latest = self._parse(self._line_with_battery(3800))
+        assert latest.battery_mv == 3800
+        assert latest.battery_soc == pytest.approx(0.60)
+
+    def test_out_of_range_voltage_leaves_soc_unknown(self):
+        latest = self._parse(self._line_with_battery(4892))
+        assert latest.battery_mv == 4892
+        assert latest.battery_soc == 0.0
+
+
 class TestGroundStationLinkHumanGps:
     """GroundStationLink parses GPS fix fields from the human-readable OBC line."""
 

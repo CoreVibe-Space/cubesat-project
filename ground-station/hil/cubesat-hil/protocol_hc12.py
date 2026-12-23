@@ -25,8 +25,13 @@ Fields:
 - sy: float - Sun Y
 - sol: uint16 - Solar current [mA]
 - bat: uint8 - Battery SoC [0-100%]
+- b: int16 - Battery-sense voltage [mV] (optional)
+- sp: int,int,int - Solar voltage [mV], current [mA], power [mW] (optional)
 - f: uint8 - Flags
 - c: hex - CRC8 (polynomial 0x07)
+
+Also provides `lipo_1s_soc_percent()` for an approximate 1S LiPo voltage-based
+state-of-charge estimate (returns None outside 2.5-4.35 V).
 """
 
 import json
@@ -62,6 +67,52 @@ def _crc8(data: bytes) -> int:
             else:
                 crc <<= 1
     return crc & 0xFF
+
+
+# Approximate 1S LiPo discharge curve (mV -> SoC %). Cell voltage only;
+# intended for ground-side estimation, not precision fuel gauging.
+LIPO_1S_CURVE = (
+    (4200, 100.0),
+    (4150, 95.0),
+    (4100, 90.0),
+    (4000, 80.0),
+    (3900, 70.0),
+    (3800, 60.0),
+    (3700, 50.0),
+    (3600, 35.0),
+    (3500, 25.0),
+    (3400, 15.0),
+    (3300, 8.0),
+    (3200, 3.0),
+    (3000, 0.0),
+)
+
+
+def lipo_1s_soc_percent(voltage_mv: Optional[float]) -> Optional[float]:
+    """Estimate 1S LiPo state of charge (0-100 %) from cell voltage in mV.
+
+    Returns None when the reading is outside a plausible 1S cell range
+    (2.5-4.35 V), e.g. when the divider is measuring a 5 V boost rail.
+    """
+    if voltage_mv is None:
+        return None
+    try:
+        mv = float(voltage_mv)
+    except (TypeError, ValueError):
+        return None
+    if mv < 2500.0 or mv > 4350.0:
+        return None
+    if mv >= 4200.0:
+        return 100.0
+    for idx in range(len(LIPO_1S_CURVE) - 1):
+        hi_mv, hi_soc = LIPO_1S_CURVE[idx]
+        lo_mv, lo_soc = LIPO_1S_CURVE[idx + 1]
+        if lo_mv <= mv <= hi_mv:
+            if hi_mv == lo_mv:
+                return hi_soc
+            ratio = (mv - lo_mv) / (hi_mv - lo_mv)
+            return lo_soc + ratio * (hi_soc - lo_soc)
+    return 0.0
 
 
 class ParseError(Exception):

@@ -494,6 +494,9 @@ class TelemetryBridge:
             self.logger.error("CRC8 function not available, cannot forward HIL")
             return
 
+        solar_voltage_mv = int(hil_data.get("solar_voltage_mv", 0) or 0)
+        solar_current_ma = int(hil_data.get("solar_current_ma", hil_data.get("solar_mA", 0)) or 0)
+        solar_power_mw = int(hil_data.get("solar_power_mw", 0) or 0)
         packet_data = {
             "ts": hil_data.get("timestamp_ms", 0),
             "m": hil_data.get("mission_phase", "UNKNOWN"),
@@ -516,8 +519,10 @@ class TelemetryBridge:
             "sx": round(hil_data.get("sun_x", 0.5), 2),
             "sy": round(hil_data.get("sun_y", 0.5), 2),
             "f": hil_data.get("flags", 0),
-            "sol": hil_data.get("solar_mA", 0),
+            "sol": solar_current_ma,
             "bat": _battery_soc_percent(hil_data.get("battery_soc")),
+            "b": int(hil_data.get("battery_mv", 0) or 0),
+            "sp": [solar_voltage_mv, solar_current_ma, solar_power_mw],
         }
 
         json_str = json.dumps(packet_data, separators=(",", ":"))
@@ -618,6 +623,17 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
     gps_fix = 1 if obc_data.get("gps_fix", False) else 0
     satellites = int(obc_data.get("gps_satellites", obc_data.get("satellites", 0)) or 0)
 
+    battery_mv = int(obc_data.get("battery_mv", 0) or 0)
+    solar_voltage_mv = int(obc_data.get("solar_voltage_mv", 0) or 0)
+    solar_current_ma = int(
+        obc_data.get(
+            "solar_current_ma",
+            obc_data.get("solar_mA", obc_data.get("solar_current", 0)),
+        )
+        or 0
+    )
+    solar_power_mw = int(obc_data.get("solar_power_mw", 0) or 0)
+
     # Build packet without CRC
     packet_data = {
         "ts": timestamp_ms,
@@ -633,8 +649,10 @@ def _convert_to_hc12_standalone(self, obc_data: Dict[str, Any]) -> str:
         "sx": round(sun_x, 2),
         "sy": round(sun_y, 2),
         "f": flags,
-        "sol": obc_data.get("solar_mA", 0),
+        "sol": solar_current_ma,
         "bat": _battery_soc_percent(obc_data.get("battery_soc")),
+        "b": battery_mv,
+        "sp": [solar_voltage_mv, solar_current_ma, solar_power_mw],
     }
 
     # Serialize to JSON string (no spaces, matches protocol parser)

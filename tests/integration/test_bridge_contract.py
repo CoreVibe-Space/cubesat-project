@@ -51,6 +51,10 @@ def test_flat_telemetry_forwarded(mocker):
             "gps_alt": 400.0,
             "gps_valid": True,
             "gps_satellites": 9,
+            "battery_mv": 3800,
+            "solar_voltage_mv": 120,
+            "solar_current_ma": 10,
+            "solar_power_mw": 5,
             "error_count": 0,
             "command_count": 0,
             "packet_id": 1,
@@ -66,6 +70,8 @@ def test_flat_telemetry_forwarded(mocker):
     assert '"g":[-34.6,-58.4,400.0]' in packet
     assert '"v":1' in packet
     assert '"s":9' in packet
+    assert '"b":3800' in packet
+    assert '"sp":[120,10,5]' in packet
     assert payload["is_real_hardware"] is False
 
 

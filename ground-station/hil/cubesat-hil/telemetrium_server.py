@@ -32,7 +32,7 @@ import sys
 import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hil", "cubesat-hil"))
-from protocol_hc12 import HC12Parser, HC12Telemetry
+from protocol_hc12 import HC12Parser, HC12Telemetry, lipo_1s_soc_percent
 
 import socket
 import json
@@ -306,11 +306,16 @@ class TelemetryServer:
 
             with self._lock:
                 self._store.add(telemetry)
-                # Ensure OBC battery is set if provided
+                # Ensure OBC battery is set if provided; otherwise estimate from
+                # a plausible 1S LiPo cell voltage reading.
                 if real.get("obc_battery_soc", 0) > 0:
                     self._store._buffer[-1]["obc_battery_soc"] = int(
                         real.get("obc_battery_soc") * 100
                     )
+                else:
+                    soc = lipo_1s_soc_percent(telemetry.battery_mv)
+                    if soc is not None:
+                        self._store._buffer[-1]["obc_battery_soc"] = int(round(soc))
                 self._packets_stored += 1
             self._packets_received += 1
 
@@ -395,9 +400,14 @@ class TelemetryServer:
         # Store telemetry
         with self._lock:
             self._store.add(telemetry)
-            # Add OBC battery to stored dict if present
+            # Add OBC battery to stored dict if present; otherwise estimate from
+            # a plausible 1S LiPo cell voltage reading.
             if obc_battery_soc > 0:
                 self._store._buffer[-1]["obc_battery_soc"] = obc_battery_soc
+            else:
+                soc = lipo_1s_soc_percent(telemetry.battery_mv)
+                if soc is not None:
+                    self._store._buffer[-1]["obc_battery_soc"] = int(round(soc))
             self._packets_stored += 1
 
         # Return appropriate status based on CRC

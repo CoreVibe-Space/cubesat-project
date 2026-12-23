@@ -418,11 +418,13 @@
         state.charts.temp.update('none');
 
         // Voltage & Battery
-        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage ?? 0;
         const batterySoc = telemetry.battery_soc ?? 0;
         const batteryPercent = batterySoc > 0
             ? clamp(batterySoc, 0, 100)
-            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+            : (vbat >= 3.0 && vbat <= 4.2
+                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
+                : 0);
         addToHistory('voltage', vbat, timeStr);
         addToHistory('battery', batteryPercent, timeStr);
         state.charts.voltage.data.labels = [...state.history.timestamps];
@@ -916,7 +918,7 @@ function initWebSocket() {
 
     function updatePower(telemetry) {
         const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage ?? 0;
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
         const pbus = telemetry.power_mw ?? telemetry.pbus_mw ?? 0;
@@ -927,14 +929,16 @@ function initWebSocket() {
         const batterySoc = telemetry.battery_soc ?? 0;
         const batteryPercent = batterySoc > 0
             ? clamp(batterySoc, 0, 100)
-            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+            : (vbat >= 3.0 && vbat <= 4.2
+                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
+                : 0);
         
         elements.batteryFill.style.width = `${batteryPercent}%`;
         elements.batteryText.textContent = `${formatNumber(batteryPercent, 0)}%`;
         elements.batteryPercent.textContent = `${formatNumber(batteryPercent, 0)}%`;
 
         elements.vbusVoltage.textContent = `${formatNumber(vbus, 2)} V`;
-        elements.vbatVoltage.textContent = `${formatNumber(vbat, 2)} V`;
+        elements.vbatVoltage.textContent = vbat > 0 ? `${formatNumber(vbat, 2)} V` : '-- V';
         elements.ibusCurrent.textContent = `${formatNumber(ibus, 0)} mA`;
         elements.isolCurrent.textContent = `${formatNumber(isol, 0)} mA`;
         elements.busPower.textContent = `${formatNumber(pbus, 0)} mW`;
@@ -951,9 +955,10 @@ function initWebSocket() {
         elements.energyState.textContent = energyLabel;
         elements.energyState.style.color = energyColor;
 
-        // OBC battery SoC: use real value if available, else estimate from voltage
-        const vbatForSoc = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const obcSoc = telemetry.obc_battery_soc ?? (vbatForSoc > 0
+        // OBC battery SoC: use real value if available, else estimate only from
+        // a plausible 1S LiPo voltage (3.0-4.2 V).
+        const vbatForSoc = telemetry.vbat_voltage ?? 0;
+        const obcSoc = telemetry.obc_battery_soc ?? ((vbatForSoc >= 3.0 && vbatForSoc <= 4.2)
             ? clamp(mapRange(vbatForSoc, 3.0, 4.2, 0, 100), 0, 100)
             : 0);
         if (elements.obcBatterySoc) {
@@ -1238,13 +1243,15 @@ function addLogEntry(telemetry, animate) {
         `;
         
         const vbus = telemetry.vbus_voltage ?? (telemetry.voltage ? telemetry.voltage / 1000 : 0);
-        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage ?? 0;
         const ibus = telemetry.ibus_current ?? telemetry.current ?? 0;
         const isol = telemetry.isol_current ?? 0;
         const detailBatterySoc = telemetry.battery_soc ?? 0;
         const detailBatteryPct = detailBatterySoc > 0
             ? clamp(detailBatterySoc, 0, 100)
-            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+            : (vbat >= 3.0 && vbat <= 4.2
+                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
+                : 0);
         const detailObcSoc = telemetry.obc_battery_soc ?? 0;
         html += `
             <div class="detail-section">
@@ -1255,7 +1262,7 @@ function addLogEntry(telemetry, animate) {
                 </div>
                 <div class="detail-row">
                     <span class="detail-key">VBAT</span>
-                    <span class="detail-value">${formatNumber(vbat, 2)} V</span>
+                    <span class="detail-value">${vbat > 0 ? `${formatNumber(vbat, 2)} V` : '-- V'}</span>
                 </div>
                 <div class="detail-row">
                     <span class="detail-key">I BUS</span>
@@ -1345,11 +1352,13 @@ function addLogEntry(telemetry, animate) {
     
     function checkAlerts(telemetry) {
         const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
-        const vbat = telemetry.vbat_voltage || (telemetry.voltage ? telemetry.voltage / 1000 : 0);
+        const vbat = telemetry.vbat_voltage ?? 0;
         const batterySoc = telemetry.battery_soc ?? 0;
         const batteryPercent = batterySoc > 0
             ? clamp(batterySoc, 0, 100)
-            : clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+            : (vbat >= 3.0 && vbat <= 4.2
+                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
+                : 0);
         
         // Temperature alerts
         const tempPanel = document.querySelector('.temp-panel');
