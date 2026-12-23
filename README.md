@@ -1,130 +1,148 @@
 # CubeSat Project
 
-Unified flight software, hardware-in-the-loop (HIL) testing, and simulation framework for CubeSat missions.
+[![CI](https://github.com/CoreVibe-Space/cubesat-project/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreVibe-Space/cubesat-project/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-blue)
 
-## Project Structure
+Ground-station software, hardware-in-the-loop (HIL) testing, and simulation
+tooling for CubeSat missions, maintained by **CoreVibe Space**
+([github.com/CoreVibe-Space](https://github.com/CoreVibe-Space)).
 
-```
+> **Status:** early public release (`v0.1.0`). The ground-station stack and
+> simulation models are usable in a lab environment; physical hardware
+> validation is still pending for several interfaces. See the
+> [module status](docs/architecture.md#module-status) table for the real state
+> of each component.
+
+## Scope
+
+- **Flight software (`flight-software/cubesat-obc`)** — FreeRTOS-based OBC
+  firmware for the Raspberry Pi Pico 2W, maintained in its own repository and
+  included as a git submodule.
+- **Ground station (`ground-station/`)** — HIL terminal, TCP broker, telemetry
+  bridge and dashboard server, OBC/orbital/ground-station simulators, and
+  visualization tools.
+- **Simulation (`ground-station/simulation/`)** — attitude, power, thermal and
+  magnetic models, the HIL simulator, and realtime HIL fusion pipeline.
+- **Actuator emulator (`flight-software/actuator-emulator/`)** — planned; no
+  code yet (see its README).
+
+Legacy modules are kept and documented as legacy; they are not removed from the
+repository. See [docs/architecture.md](docs/architecture.md#module-status).
+
+## Repository Structure
+
+```text
 cubesat-project/
-├── flight-software/           # On-board computer (OBC) software
-│   ├── cubesat-obc/          # FreeRTOS-based flight software
-│   └── actuator-emulator/    # Planned (no code yet)
-├── ground-station/            # Ground station software
-│   ├── hil/                  # Hardware-in-the-loop interface
-│   └── simulation/           # Orbit/attitude simulator
-├── tests/                    # Integration tests
-│   └── integration/          # HIL and simulation integration tests
-├── scripts/                  # Build and deployment scripts
-├── docs/                    # Documentation
-└── .github/workflows/         # CI/CD pipelines
+├── flight-software/
+│   ├── cubesat-obc/           # Submodule: OBC firmware (separate repo)
+│   └── actuator-emulator/     # Planned (README only)
+├── ground-station/
+│   ├── hil/cubesat-hil/       # HIL terminal, dashboard server, protocols
+│   ├── microservices/         # Broker, bridge, OBC/orbital/GS sims, viewers
+│   └── simulation/
+│       ├── cubesat-sim/       # HIL simulator and models
+│       └── ...                # RF/comms/ground-station legacy modules
+├── tests/                     # Unit, integration and property tests
+├── docs/                      # Architecture, ICD, SRS, SDD, ops, testing, V&V
+├── scripts/                   # Bootstrap, build, deploy, test helpers
+├── start_hil.py               # Full HIL environment launcher
+├── pyproject.toml
+└── requirements*.txt
 ```
-
-## Components
-
-### Flight Software (`flight-software/`)
-
-- **cubesat-obc**: FreeRTOS-based on-board computer firmware for Raspberry Pi Pico 2W
-- **actuator-emulator**: Planned HIL emulator for reaction wheels and magnetorquers (no code yet)
-
-### Ground Station (`ground-station/`)
-
-- **hil**: Hardware-in-the-loop terminal for real-time telemetry and command
-- **simulation**: Orbit and attitude dynamics simulator
 
 ## Quick Start
 
-### Installation
+Requirements: Python 3.12, a C toolchain only if you build the firmware
+submodule, and optional hardware (Pico 2W, serial adapter). Linux and macOS are
+supported.
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Install development dependencies
-pip install -r requirements-dev.txt
+git clone --recurse-submodules https://github.com/CoreVibe-Space/cubesat-project.git
+cd cubesat-project
+./scripts/bootstrap.sh          # creates .venv and installs requirements
 ```
 
-### Running HIL
+### HIL terminal (simulation mode, no hardware)
 
 ```bash
 cd ground-station/hil/cubesat-hil
-python cubesat_hil.py --port /dev/ttyACM0 --viz
+../../../.venv/bin/python cubesat_hil.py --sim
 ```
 
-### Running Simulation
+Real hardware: `python cubesat_hil.py --port /dev/ttyACM0` (use `--no-gps` to
+force simulated GPS, `--viz` for the optional visualizer, `--time-accel` for
+simulation speed).
+
+### HIL simulator
 
 ```bash
 cd ground-station/simulation/cubesat-sim
-python hil_simulator.py
+../../../.venv/bin/python hil_simulator.py --scenario detumble --duration 60 --log run.jsonl
 ```
+
+### Full ground-station stack
+
+```bash
+# Starts broker, telemetry server, bridge, and realtime_hil (mock mode)
+.venv/bin/python start_hil.py --hil-mock
+```
+
+The dashboard is served at `http://localhost:5000/dashboard` by default
+(`--server-port` selects another port). The microservices launcher can also be
+run directly from `ground-station/`:
+
+```bash
+cd ground-station
+../.venv/bin/python -m microservices.launcher --all
+```
+
+### Dashboard server only
+
+```bash
+cd ground-station/hil/cubesat-hil
+../../../.venv/bin/python telemetrium_server.py --port 5000
+```
+
+See [docs/operations_manual.md](docs/operations_manual.md) for service
+orchestration, logs, and troubleshooting, and [docs/icd.md](docs/icd.md) for
+the broker, REST, HC-12, and serial interfaces.
 
 ## Testing
 
-The project includes comprehensive test coverage with **461 passing tests**:
+```bash
+.venv/bin/python -m pytest tests/                                  # root suite
+(cd ground-station/simulation/cubesat-sim && ../../../.venv/bin/python -m pytest tests)
+(cd ground-station/simulation && ../../.venv/bin/python -m pytest tests)
+(cd ground-station/microservices && ../../.venv/bin/python -m pytest tests)
+```
 
-- **215 Unit Tests** - Testing individual components in isolation
-- **238 Integration Tests** - Testing component interactions
-- **31 Property-Based Tests** - Testing mathematical invariants
-
-### Run Tests
+Static checks:
 
 ```bash
-# Run all tests
-pytest tests/
-
-# Run with coverage report
-pytest tests/ --cov=. --cov-report=html
-
-# Run specific test categories
-pytest tests/unit/          # Unit tests only
-pytest tests/integration/   # Integration tests only
-pytest tests/property/      # Property-based tests
-
-# Run with verbose output
-pytest tests/ -v
+.venv/bin/black --check <files>
+.venv/bin/flake8 . --select=E9,F63,F7,F82
+.venv/bin/mypy .
 ```
 
-### Code Coverage
-
-Current coverage by module:
-
-| Module | Coverage | Status |
-|--------|----------|--------|
-| `gps_hybrid.py` | **100%** | ✅ Complete |
-| `sensor_emulator.py` | **98%** | ✅ Complete |
-| `protocol.py` | **90%** | ✅ Good |
-| `protocol_binary.py` | **82%** | ✅ Good |
-| `pico_comm.py` | **67%** | 🟡 Moderate |
-| `terminal_ui.py` | **33%** | 🟡 Moderate |
-| `cubesat_hil.py` | **32%** | 🟡 Moderate |
-| `visualizer.py` | **11%** | 🔴 Low |
-
-**Overall Coverage: 56%** (up from 40%)
-
-### Test Structure
-
-```
-tests/
-├── unit/                          # Unit tests (TDD)
-│   ├── test_pico_comm.py         # Serial communication
-│   ├── test_gps_hybrid.py        # Orbital mechanics (100%)
-│   ├── test_terminal_ui.py       # UI dataclasses
-│   ├── test_cubesat_hil.py       # HIL logic
-│   └── test_sensor_emulator.py   # Sensor emulation (98%)
-├── integration/                   # Integration tests
-│   ├── test_hil_end_to_end.py    # E2E workflows
-│   └── ...                       # Existing tests
-└── property/                      # Property-based tests
-    ├── test_gps_hybrid_properties.py
-    └── test_sensor_emulator_properties.py
-```
-
-See [Testing Documentation](docs/testing.md) for detailed strategy.
+See [docs/testing.md](docs/testing.md) for test layout and
+[docs/verification_plan.md](docs/verification_plan.md) for V&V evidence.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Verification Plan](docs/verification_plan.md)
+- [Architecture and module status](docs/architecture.md)
+- [Operations manual](docs/operations_manual.md)
+- [Interface Control Document (ICD)](docs/icd.md)
+- [Software Design Description (SDD)](docs/sdd.md)
+- [Software Requirements Specification (SRS)](docs/srs.md)
+- [Testing strategy](docs/testing.md)
+- [Verification and validation plan](docs/verification_plan.md)
+- [Security policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 
-MIT License - See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT License — see [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

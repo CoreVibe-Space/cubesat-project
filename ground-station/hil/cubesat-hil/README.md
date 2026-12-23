@@ -1,277 +1,106 @@
 # CubeSat HIL Terminal
 
-Hardware-in-the-Loop interface for cubesat-obc running on Raspberry Pi Pico 2W.
+Hardware-in-the-loop terminal for the CubeSat OBC. It reads telemetry from the
+Pico 2W over USB serial (or generates simulated telemetry), displays a terminal
+UI, optionally opens a 3D visualizer, and can write a timestamped log file.
 
-## Features
+## Files
 
-- Real-time telemetry monitoring with auto-refresh
-- 3D visualization using PyVista for attitude representation
-- Command interface for flight mode changes and subsystem control
-- GPS hybrid mode (real GPS + simulated trajectory)
-- Video recording of 3D visualization
-- Comprehensive data logging to CSV/JSON
-- Automatic port detection for Pico connection
-- Simulation mode for standalone testing
+- `cubesat_hil.py` — entry point and main loop
+- `pico_comm.py` — serial communication with the Pico
+- `protocol.py` — text/binary telemetry and command protocol
+- `protocol_binary.py` — binary framing (`0xEB` sync, CRC-16/CCITT)
+- `protocol_hc12.py` — HC-12 JSON packet schema and CRC-8
+- `gps_hybrid.py` — `GpsHybrid` real/simulated GPS source (`CircularOrbit`)
+- `terminal_ui.py` — terminal rendering and input
+- `visualizer.py` — optional `--viz` visualizer (matplotlib recording /
+  optional PyVista window)
+- `telemetrium_server.py` — REST/WebSocket dashboard server
+- `dashboard/` — browser dashboard assets
 
-## Installation
+## Requirements
+
+Python 3.12 and the repository requirements (see the root `README.md`):
 
 ```bash
-pip install -r requirements.txt
+./scripts/bootstrap.sh
 ```
-
-### Requirements
-
-- Python 3.9+
-- pyserial (serial communication)
-- pyvista (3D visualization)
-- numpy (numerical operations)
-- pynmea2 (NMEA GPS parsing)
-
-### Hardware
-
-- Raspberry Pi Pico 2W (running cubesat-obc firmware)
-- USB serial connection
-- Optional: GPS module (NMEA compatible)
 
 ## Usage
 
+Run from this directory:
+
 ```bash
-# Connect to Pico (auto-detect port)
-python cubesat_hil.py
+python cubesat_hil.py [options]
+```
 
-# Specify port manually
-python cubesat_hil.py --port /dev/ttyACM0
+### Options
 
-# Simulation mode (no Pico required)
+| Flag | Description |
+|------|-------------|
+| `--port PORT` | Serial port for the Pico (auto-detected when omitted) |
+| `--sim` | Run in simulation mode without a Pico |
+| `--viz` | Enable the optional 3D visualizer |
+| `--log` | Enable logging to a timestamped file |
+| `--no-gps` | Force simulated GPS |
+| `--time-accel FLOAT` | Time acceleration factor for simulation (default `600`) |
+
+Examples:
+
+```bash
+# Simulation, no hardware
 python cubesat_hil.py --sim
 
-# With 3D visualizer
-python cubesat_hil.py --viz
+# Real Pico on macOS or Linux
+python cubesat_hil.py --port /dev/cu.usbmodem111401
+python cubesat_hil.py --port /dev/ttyACM0 --viz
 
-# Full featured mode
-python cubesat_hil.py --port /dev/ttyACM0 --viz --log
-
-# Enable data recording
-python cubesat_hil.py --port /dev/ttyACM0 --log --log-dir ./data
-
-# Specify GPS hybrid mode
-python cubesat_hil.py --port /dev/ttyACM0 --gps-hybrid
-
-# Record video
-python cubesat_hil.py --port /dev/ttyACM0 --viz --record-video
+# Simulation with logging and faster time
+python cubesat_hil.py --sim --log --time-accel 100
 ```
 
-### Command-Line Options
+If the Pico cannot be opened, the terminal logs a warning and falls back to
+simulation mode.
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--port SERIAL_PORT` | Serial port for Pico connection | auto-detect |
-| `--baud BAUD` | Serial baud rate | 115200 |
-| `--sim` | Run in simulation mode | false |
-| `--viz` | Enable 3D visualization | false |
-| `--log` | Enable data logging | false |
-| `--log-dir DIR` | Log output directory | ./logs |
-| `--gps-hybrid MODE` | GPS hybrid mode (realtime, simulated, blended) | simulated |
-| `--record-video` | Record visualization to video | false |
-| `--video-fps FPS` | Video recording framerate | 30 |
+## GPS
 
-## Architecture
+`GpsHybrid` provides the satellite position. In simulation or with `--no-gps`
+it generates a circular orbit around the configured ground-station location;
+with real hardware it can use GPS updates reported by the Pico and falls back
+to simulated positions when no fresh fix is available.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      CubeSat HIL Terminal                       │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐     │
-│  │   CLI Args   │    │  GPS Hybrid  │    │   Telemetry  │     │
-│  │   Parser     │    │   Manager    │    │    Parser    │     │
-│  └──────┬───────┘    └──────┬───────┘    └──────┬───────┘     │
-│         │                   │                   │              │
-│         └───────────────────┼───────────────────┘              │
-│                             │                                    │
-│                    ┌────────▼────────┐                          │
-│                    │   Core Module   │                          │
-│                    │  (cubesat_hil)  │                          │
-│                    └────────┬────────┘                          │
-│                             │                                    │
-│         ┌───────────────────┼───────────────────┐               │
-│         │                   │                   │               │
-│  ┌──────▼───────┐    ┌──────▼───────┐    ┌──────▼───────┐      │
-│  │ Serial I/O   │    │  3D Visualizer│    │  Data Logger │      │
-│  │  (Pico W)    │    │   (PyVista)   │    │  (CSV/JSON)  │      │
-│  └──────────────┘    └──────────────┘    └──────────────┘      │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      cubesat-obc (Pico 2W)                      │
-│  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────────────┐   │
-│  │  ADCS   │  │  Power  │  │Comms    │  │     GPS         │   │
-│  │(Attitude│  │(Battery │  │(Radio   │  │   (NMEA)        │   │
-│  │ Control)│  │ Monitor)│  │ Telemetry)│  │                 │   │
-│  └─────────┘  └─────────┘  └─────────┘  └─────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
+## Dashboard server
+
+The telemetry server and browser dashboard are started separately:
+
+```bash
+python telemetrium_server.py --port 5000
 ```
 
-### Modules
+Open `http://localhost:5000/dashboard`. The server exposes the REST API
+documented in `docs/icd.md`.
 
-#### cubesat_hil.py
-Main entry point. Handles CLI argument parsing, initializes all modules, and runs the main loop.
+## Logs
 
-#### core.py
-Core HIL functionality including:
-- Serial communication management
-- Telemetry packet parsing
-- Command encoding/decoding
-- State machine for flight modes
+The terminal writes log output to a timestamped `cubesat_hil_*.log` file in the
+current directory. Generated logs are local artifacts and should not be
+committed.
 
-#### gps_hybrid.py
-GPS hybrid mode manager that blends real GPS data with simulated trajectories:
-- **realtime**: Use actual GPS data when available
-- **simulated**: Use generated trajectory only
-- **blended**: Fuse real GPS with simulated for resilience
+## Tests
 
-#### visualizer.py
-PyVista-based 3D visualization:
-- CubeSat attitude display
-- Orbit visualization
-- Ground station position
-- Video recording capability
+From the repository root:
 
-#### logger.py
-Data logging to multiple formats:
-- CSV for tabular telemetry
-- JSON for structured data
-- Automatic rotation and cleanup
-
-#### protocol.py
-Communication protocol definitions:
-- Packet structure (header, payload, checksum)
-- Command codes
-- Telemetry message types
-- Error handling
-
-## GPS Hybrid Modes
-
-The GPS hybrid system provides resilient positioning by combining real GPS data with simulated trajectories:
-
-### Modes
-
-| Mode | Behavior |
-|------|----------|
-| `realtime` | Uses actual GPS module data when available; falls back to simulation on signal loss |
-| `simulated` | Uses generated trajectory (ephemeris-based orbit propagation) for testing |
-| `blended` | Extended Kalman filter fusion of real + simulated for improved accuracy |
-
-### Switching Modes
-
-```python
-from gps_hybrid import GPSHybrid
-
-gps = GPSHybrid(mode='blended')
-gps.set_mode('simulated')  # Switch to simulation
+```bash
+.venv/bin/python -m pytest tests/unit/test_cubesat_hil.py \
+  tests/unit/test_pico_comm.py tests/unit/test_terminal_ui.py \
+  tests/unit/test_gps_hybrid.py tests/integration/test_protocol.py
 ```
-
-## Communication Protocol
-
-### Packet Structure
-
-```
-[0xAA 0x55] [TYPE] [LENGTH] [PAYLOAD...] [CHECKSUM]
-```
-
-- **Header**: 0xAA 0x55 (2 bytes)
-- **Type**: Message type (1 byte)
-- **Length**: Payload length (1 byte)
-- **Payload**: Data (0-255 bytes)
-- **Checksum**: XOR of all previous bytes (1 byte)
-
-### Message Types
-
-| Type | Direction | Description |
-|------|-----------|-------------|
-| 0x01 | Pico → PC | Telemetry packet |
-| 0x02 | PC → Pico | Command packet |
-| 0x03 | Bidirectional | Ack/Nack response |
-| 0x04 | Pico → PC | GPS data |
-| 0x05 | PC → Pico | Mode change request |
-
-### Commands
-
-| Code | Command | Parameters |
-|------|---------|------------|
-| 0x10 | SET_MODE | mode: uint8 |
-| 0x11 | RESET | - |
-| 0x12 | GET_TELEMETRY | - |
-| 0x20 | SET_ADCS_MODE | mode: uint8 |
-| 0x21 | SET_TARGET | quaternion: float[4] |
 
 ## Troubleshooting
 
-### Connection Issues
-
-**Pico not detected:**
-```bash
-# Check available ports
-python -m serial.tools.list_ports
-
-# Verify USB permissions (Linux)
-sudo usermod -a -G dialout $USER
-```
-
-**Baud rate mismatch:**
-- Ensure baud rate matches Pico configuration (default: 115200)
-- Try `--baud 9600` for older firmware
-
-### GPS Issues
-
-**No GPS fix:**
-- Ensure GPS module is connected and powered
-- Check NMEA output: `python -m serial.tools.miniterm /dev/ttyACM0 9600`
-- Use simulation mode for testing without hardware
-
-**Hybrid mode errors:**
-- Verify GPS hybrid mode setting matches your hardware
-- Check `gps_hybrid.log` for fusion filter diagnostics
-
-### Visualization Issues
-
-**PyVista window not appearing:**
-- Ensure DISPLAY environment variable is set (Linux)
-- Try `--record-video` to output to file instead
-
-**Slow visualization:**
-- Reduce `--video-fps` to 15
-- Disable real-time telemetry updates during visualization
-
-### Data Logging
-
-**Logs not being written:**
-- Check log directory permissions
-- Verify `--log-dir` path exists
-- Ensure disk space is available
-
-## License
-
-MIT License
-
-Copyright (c) 2025 CubeSat HIL Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+- **No serial port found**: check the USB cable, driver, and permissions
+  (on Linux, add your user to the `dialout` group), or use `--sim`.
+- **Visualizer does not open**: `--viz` depends on optional GUI packages; the
+  terminal still runs without it.
+- **Serial fallback**: if the Pico disconnects during startup, the terminal
+  enters simulation mode and reports it in the log.
