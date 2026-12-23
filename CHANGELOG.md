@@ -44,6 +44,9 @@ First public release under the CoreVibe Space organization.
 - `/dashboard` route now serves the dashboard HTML (previously returned 404).
 - Sensor emulator magnetometer readings are scalar floats, fixing JSONL logging
   with `hil_simulator.py --enable-sensors`.
+- Realtime HIL now buffers partial broker frames, queues burst commands,
+  answers broker heartbeats, reconnects after a lost broker connection, and
+  captures only `[CMD]` command responses instead of boot/diagnostic lines.
 - Type-checking debt in core modules; optional GUI viewers are explicitly
   excluded from strict scope.
 

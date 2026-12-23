@@ -125,6 +125,37 @@ class TestMockSatelliteLink:
 # ============================================================================ #
 
 
+class TestGroundStationLinkResponses:
+    """GroundStationLink response capture filters non-command diagnostics."""
+
+    def test_get_latest_captures_only_cmd_responses(self):
+        from realtime_hil import GroundStationLink
+
+        link = GroundStationLink("/dev/ttyUSB0")
+        mock_ser = MagicMock()
+        mock_ser.is_open = True
+        lines = [
+            "=== Ground Station Ready (Binary Protocol) ===",
+            ">Mode=3 Roll=0.0 Pitch=0.0 Yaw=-1.5 IMU=OK Temp=24.4C V=4880mV I=140mA P=680mW",
+            "[CRC FAIL] expected=0x9A got=0x0 len=11 frame=173F",
+            "[CMD] SYSTEM: mode=NOMINAL energy=NOMINAL imu=OK",
+        ]
+        data = ("\r\n".join(lines) + "\r\n").encode()
+        mock_ser.in_waiting = len(data)
+
+        def _read_available(_n):
+            mock_ser.in_waiting = 0
+            return data
+
+        mock_ser.read.side_effect = _read_available
+        link._ser = mock_ser
+
+        latest = link.get_latest()
+        assert latest is not None
+        assert latest.mode == 3
+        assert link.get_responses() == ["[CMD] SYSTEM: mode=NOMINAL energy=NOMINAL imu=OK"]
+
+
 class TestBrokerPublisherGetCommand:
     """Tests for BrokerPublisher.get_command() with mocked socket."""
 
@@ -199,6 +230,40 @@ class TestBrokerPublisherGetCommand:
             result = broker.get_command()
             assert result is None
             assert broker._connected is False
+
+    def test_get_command_buffers_partial_frames(self, broker):
+        """Split TCP frames are buffered until a complete JSON line arrives."""
+        msg = {"type": "PUBLISH", "topic": "commands", "data": "STATUS"}
+        payload = (json.dumps(msg) + "\n").encode()
+        broker._socket.recv.side_effect = [payload[:10], payload[10:]]
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            assert broker.get_command() is None
+            assert broker.get_command() == "STATUS"
+
+    def test_get_command_queues_multiple_commands(self, broker):
+        """Multiple commands in one recv are queued and returned in order."""
+        msgs = [
+            {"type": "PUBLISH", "topic": "commands", "data": "STATUS"},
+            {"type": "PUBLISH", "topic": "commands", "data": "GPS"},
+        ]
+        broker._socket.recv.return_value = ("\n".join(json.dumps(m) for m in msgs) + "\n").encode()
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            assert broker.get_command() == "STATUS"
+            assert broker.get_command() == "GPS"
+
+    def test_get_command_answers_broker_heartbeat(self, broker):
+        """Broker heartbeat messages are answered to keep the client alive."""
+        heartbeat = {"type": "HEARTBEAT", "timestamp": "2026-12-23T00:00:00"}
+        broker._socket.recv.return_value = (json.dumps(heartbeat) + "\n").encode()
+
+        with patch("select.select", return_value=([broker._socket], [], [])):
+            assert broker.get_command() is None
+
+        broker._socket.sendall.assert_called()
+        sent = json.loads(broker._socket.sendall.call_args[0][0].decode().strip())
+        assert sent["type"] == "HEARTBEAT"
 
     def test_get_command_handles_recv_exception(self, broker):
         """get_command handles socket exceptions gracefully."""

@@ -115,6 +115,10 @@ class BrokerPublisher:
         self.port = port
         self._socket: Optional[socket.socket] = None
         self._connected = False
+        self._ever_connected = False
+        self._last_reconnect_attempt = 0.0
+        self._recv_buffer = b""
+        self._command_queue: list[str] = []
         self._orbital_buffer = b""
         self._sim_latitude = -34.6
         self._sim_longitude = -58.4
@@ -122,6 +126,12 @@ class BrokerPublisher:
 
     def connect(self) -> bool:
         try:
+            if self._socket:
+                try:
+                    self._socket.close()
+                except Exception:
+                    pass
+            self._recv_buffer = b""
             self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self._socket.connect((self.host, self.port))
             self._socket.settimeout(0.1)  # Low timeout for non-blocking feel
@@ -140,15 +150,35 @@ class BrokerPublisher:
             self._send(command_msg)
 
             self._connected = True
+            self._ever_connected = True
             print(f"[Broker] Connected to {self.host}:{self.port}")
             return True
         except Exception as e:
             print(f"[Broker] Connection failed: {e}")
             return False
 
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
+
+    def _maybe_reconnect(self) -> None:
+        """Attempt to reconnect after an established broker connection was lost."""
+        if not self._ever_connected:
+            return
+        now = time.time()
+        if now - self._last_reconnect_attempt < 5.0:
+            return
+        self._last_reconnect_attempt = now
+        print("[Broker] Connection lost, reconnecting...")
+        self.connect()
+
     def get_command(self) -> Optional[str]:
         """Check for incoming commands from the broker."""
+        if self._command_queue:
+            return self._command_queue.pop(0)
+
         if not self._socket or not self._connected:
+            self._maybe_reconnect()
             return None
 
         try:
@@ -164,17 +194,27 @@ class BrokerPublisher:
                 self._connected = False
                 return None
 
-            # Process received messages (might be multiple)
-            # Broker sends: {"type": "PUBLISH", "topic": "commands", "data": "COMMAND_TEXT"}
-            for line in data.split(b"\n"):
-                if not line:
+            self._recv_buffer += data
+            while b"\n" in self._recv_buffer:
+                raw_line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
+                if not raw_line.strip():
                     continue
                 try:
-                    msg = json.loads(line.decode())
-                    if msg.get("type") == "PUBLISH" and msg.get("topic") == "commands":
-                        return msg.get("data")
+                    msg = json.loads(raw_line.decode())
                 except (ValueError, UnicodeDecodeError):
                     continue
+
+                msg_type = msg.get("type")
+                if msg_type == "PUBLISH" and msg.get("topic") == "commands":
+                    command = msg.get("data")
+                    if command is not None:
+                        self._command_queue.append(command)
+                elif msg_type == "HEARTBEAT":
+                    # Reply to broker heartbeats so the client is not considered stale.
+                    self._send({"type": "HEARTBEAT"})
+
+            if self._command_queue:
+                return self._command_queue.pop(0)
         except Exception:
             pass
         return None
@@ -785,10 +825,12 @@ class GroundStationLink(SatelliteLinkBase):
                                 self._latest_data = parsed
                         else:
                             self._latest_data = parsed
-                elif line.strip():
-                    # Capture unparsed lines as command responses
-                    if not line.startswith("[GS]") and not line.startswith("->"):
-                        self._responses.append(line)
+                elif line.lstrip().startswith("[CMD]"):
+                    # Capture command responses only; firmware boot menus and
+                    # diagnostic lines (e.g. [CRC FAIL]) are not command replies.
+                    self._responses.append(line.lstrip())
+                    if len(self._responses) > 200:
+                        self._responses = self._responses[-200:]
         except Exception:
             pass
 
