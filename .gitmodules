@@ -1,4 +1,4 @@
 [submodule "flight-software/cubesat-obc"]
 	path = flight-software/cubesat-obc
 	url = https://github.com/CoreVibe-Space/cubesat-obc.git
-	branch = dev
+	branch = main
