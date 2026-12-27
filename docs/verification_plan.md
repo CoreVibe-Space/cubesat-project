@@ -63,8 +63,10 @@ Bench hardware verification is recorded in
 [verification_report.md](verification_report.md) (2026-12-27): HW-01..HW-07
 and HW-10 passed on Pico 2W USB + Arduino Nano GS MCU + HC-12; HW-08 is
 partial (cached GPS fix, NEO-7M NMEA stream silent); HW-09 is blocked
-(actuator emulator planned); the 1S LiPo cell run for battery voltage/SoC
-verification remains pending (firmware reads the INA219 system-bus voltage).
+(actuator emulator planned). Battery voltage is read from the GPIO26/ADC0
+divider (factor calibrated to 2.12) with INA219 fallback; the current 1S cell
+(2.9 V) is measured correctly but needs charging above 3.6 V to re-check
+NOMINAL/SoC.
 
 Hardware evidence records hardware revision, firmware identity, commands run,
 observed output, and pass/fail criteria before being accepted as verification

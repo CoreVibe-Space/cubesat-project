@@ -10,11 +10,11 @@ serial/radio interface (items HW-01 to HW-10 of
 | Component | Detail |
 |-----------|--------|
 | Host | macOS, Python 3.12.16 in `.venv` |
-| Parent repository | `CoreVibe-Space/cubesat-project` `637fd3d` (includes realtime HIL fixes #10, #11, #14, #17 and telemetrium broker reconnect #16) |
+| Parent repository | `CoreVibe-Space/cubesat-project` `79b3430` (includes realtime HIL fixes #10, #11, #14, #17, telemetrium broker reconnect #16 and ADC battery firmware bumps #20/#21) |
 | OBC | Raspberry Pi Pico 2W on native USB `/dev/cu.usbmodem111401` at 115200 8N1 |
-| OBC firmware | `cubesat-obc` firmware running on the Pico 2W; exact build commit was not read back from the device |
+| OBC firmware | `cubesat-obc` submodule `5c488f7`, flashed 2026-12-27 (`cubesat_obc_pico.uf2`): EPS ADC0 battery read + INA219 fallback, divider factor 2.12 |
 | Ground station MCU | Arduino Nano (CH340) on `/dev/cu.usbserial-1120` at 9600 8N1 |
-| GS MCU sketch | `flight-software/cubesat-obc/examples/arduino_ground_station/ground_station` at submodule `e348039` (flashed 2026-12-27, old bootloader), including the frame-resync fix |
+| GS MCU sketch | `flight-software/cubesat-obc/examples/arduino_ground_station/ground_station` at submodule `5c488f7` (flashed 2026-12-27, old bootloader), including the frame-resync fix |
 | Radio link | HC-12 modules on OBC UART1 and GS MCU; binary telemetry frames `[0xAA][0x55][64-byte packet]` |
 
 Raw session logs were captured locally under `logs/` (not committed). Commands
@@ -39,14 +39,21 @@ the verification plan.
 
 ## Power / battery observation
 
-At submodule `e348039`, `flight-software/cubesat-obc/src/drivers/eps_hal.c`
-reads the battery voltage from the INA219 bus monitor (0x40, system bus
-voltage — battery or USB), not from the GPIO26/ADC0 resistor divider. With
-bench USB power, `battery_mv` equals the bus voltage (4452..4640 mV) and
-`vbat_voltage` is ~4.44..4.64 V, above the 1S LiPo range, so `obc_battery_soc`
-is `None` by design. Validating 1S cell voltage/SoC requires a bench run from
-a 1S LiPo cell (and/or a firmware mapping for a cell-side sense); no divider
-rewiring statement applies to this firmware revision.
+At submodule `5c488f7`, `flight-software/cubesat-obc/src/drivers/eps_hal.c`
+reads the battery voltage from the GPIO26/ADC0 resistor divider and uses it
+when it falls inside the 1S LiPo window (2.5–4.35 V); otherwise it falls back
+to the INA219 0x40 system-bus voltage. The divider factor was recalibrated on
+2026-12-27 with a simultaneous DMM measurement: `V_batt = 2.84 V`,
+`V_ADC(GP26) = 1.34 V` -> factor **2.12** (the earlier 3.67 belongs to a
+different board build; with 3.67 the node read 4.92 V and was rejected).
+
+With the bench powered by USB and a 1S LiPo connected to the divider:
+`battery_mv` = 2900..2924 mV (`vbat_voltage` 2.91..2.92 V),
+`voltage` (INA219 bus) = 4508..4560 mV, `obc_battery_soc = 0 %`;
+the cell is below 3.0 V, so the firmware reports energy EMERGENCY and forces
+`SAFE` (expected). A 7600 mV placeholder can show briefly at boot before the
+first EPS tick; after that the ADC reading is used. Charging the cell and
+repeating the check once it is above 3.6 V remains pending.
 
 ## Automated checks
 
@@ -55,15 +62,14 @@ rewiring statement applies to this firmware revision.
 | Root suite (`python -m pytest tests/ -q --no-cov`) | 645 passed, 10 skipped |
 | `mypy .` | clean (88 source files) |
 | `black --check`, `flake8 --select=E9,F63,F7,F82` | clean on changed files |
-| CI `main` runs `52156984021` (`cf2a250`) and `52158182195` (`637fd3d`) | success: lint, test-ground-station, test-microservices, test-simulation, test-cubesat-sim, actuator-emulator-doc-check, submodule-check, build-docker |
+| CI `main` runs `52156984021` (`cf2a250`), `52158182195` (`637fd3d`) and required-check runs of #19–#21 | success: lint, test-ground-station, test-microservices, test-simulation, test-cubesat-sim, actuator-emulator-doc-check, submodule-check, build-docker |
 
 ## Pending items
 
 - HW-08: confirm live NEO-7M NMEA reception (the module streams briefly after
   boot then goes silent; check power/antenna/wiring) and capture the
   `[gps_task] GPS active after ...` transition and `$GPRMC ... A`.
-- Battery: run the stack from a 1S LiPo cell and verify `battery_mv` /
-  `vbat_voltage` / `obc_battery_soc`; update `eps_hal.c` if a cell-side sense is
-  preferred over the INA219 system-bus voltage.
-- Read and record the exact `cubesat-obc` firmware build from the Pico boot
-  banner during the next flash.
+- Battery: charge the 1S LiPo above 3.6 V and re-check `battery_mv` /
+  `obc_battery_soc` (and that `NOMINAL` is reachable after a power cycle);
+  re-verify the divider factor with a fresh DMM reading if the divider is
+  changed again.
