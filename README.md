@@ -9,10 +9,13 @@ tooling for CubeSat missions, maintained by **CoreVibe Space**
 ([github.com/CoreVibe-Space](https://github.com/CoreVibe-Space)).
 
 > **Status:** early public release (`v0.1.0`). The ground-station stack and
-> simulation models are usable in a lab environment; physical hardware
-> validation is still pending for several interfaces. See the
-> [module status](docs/architecture.md#module-status) table for the real state
-> of each component.
+> simulation models are usable in a lab environment. Bench hardware
+> verification on 2026-12-27 passed HW-01..HW-07 and HW-10 (Pico 2W USB,
+> Arduino Nano GS MCU + HC-12, full stack, command responses and viewers);
+> HW-08 (live GPS NMEA) is partial and HW-09 (actuator emulator) is planned.
+> See the [hardware verification report](docs/verification_report.md) and the
+> [module status](docs/architecture.md#module-status) table for the real
+> state of each component.
 
 ## Scope
 

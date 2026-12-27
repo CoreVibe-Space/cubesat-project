@@ -84,13 +84,23 @@ Socket.IO `command_response` events.
 - **Battery normalization**: `obc_battery_soc` from telemetry is normalized
   into integer percent (accepting `0-1` fractions or `0-100` values) before
   being sent to the dashboard server.
+- **Battery sensing**: the OBC firmware reads the 1S cell through the
+  GPIO26/ADC0 divider (field-calibrated factor 2.12, accepted in the
+  2.5–4.35 V window) and falls back to the INA219 0x40 system-bus voltage
+  when the divider reading is absent, floating, or outside that window.
 
 ## 5. Concurrency and Error Handling
 
 - Broker uses per-client threads, a receive loop, an `RLock`, TTL-based stale
   client cleanup, and periodic heartbeats.
-- Telemetry server uses locks around its store and orbital state; it falls back
-  to polling if Socket.IO is unavailable.
+- Telemetry server uses locks around its store and orbital state; its broker
+  receiver thread reconnects with backoff, drops broken sockets under a lock,
+  and keeps sending heartbeats; it falls back to polling if Socket.IO is
+  unavailable.
+- `realtime_hil` expires stale serial telemetry after 5 s without new bytes
+  and reopens the serial port when the device node disappears/changes identity
+  or the handle raises a read error (without resetting a live port on brief
+  silence).
 - Bridge reconnects on connection loss and logs invalid JSON/parse errors
   without crashing the loop.
 - Simulators signal handling shuts down loops gracefully. Hardware-dependent
@@ -98,8 +108,10 @@ Socket.IO `command_response` events.
 
 ## 6. Known Limitations
 
-- Physical hardware validation (Pico serial, GS link, GPS fix, reconnect
-  behavior) is pending.
+- Hardware bench verification (2026-12-27) passed HW-01..HW-07 and HW-10;
+  HW-08 live NEO-7M NMEA reception is partial (cached fix; module stops
+  streaming) and HW-09 (actuator emulator) is planned. See
+  `docs/verification_report.md`.
 - Optional viewers and legacy modules lack dedicated integration tests.
 - The GUI viewer modules carry explicit mypy-ignore typing debt.
 - No authentication/TLS on local services; not intended for untrusted networks.

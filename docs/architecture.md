@@ -50,7 +50,11 @@ The CubeSat project implements a complete mission simulation and testing framewo
 The on-board computer runs on a Raspberry Pi Pico 2W with the following modules:
 
 - **ADCS**: Attitude Determination and Control System
-- **Power**: Battery monitoring and power management
+- **Power**: Battery monitoring and power management. Battery voltage is read
+  from the GPIO26/ADC0 resistor divider (field-calibrated factor 2.12, accepted
+  inside the 2.5–4.35 V 1S LiPo window) with fallback to the INA219 0x40
+  system-bus voltage in `src/drivers/eps_hal.c`; `battery_mv`/`vbat_voltage`
+  and `obc_battery_soc` follow the 1S cell when the divider reading is valid.
 - **Comms**: Radio communication via CSP protocol
 - **GPS**: NMEA-compatible GPS module
 
@@ -125,8 +129,8 @@ kept for reference and are documented as such.
 
 | Module | Location | Status | Notes |
 |--------|----------|--------|-------|
-| HIL terminal | `ground-station/hil/cubesat-hil/cubesat_hil.py` | Partial | Serial Pico link, simulation mode, `GpsHybrid`, terminal UI. Physical hardware validation pending. |
-| Telemetry server | `ground-station/hil/cubesat-hil/telemetrium_server.py` | Supported | REST/WebSocket server, 1000-entry store, HC-12 parsing, orbital GPS fallback. |
+| HIL terminal | `ground-station/hil/cubesat-hil/cubesat_hil.py` | Partial | Serial Pico link, simulation mode, `GpsHybrid`, terminal UI. Serial Pico telemetry parsed on Pico 2W (HW-01); interactive TUI not re-verified on hardware. |
+| Telemetry server | `ground-station/hil/cubesat-hil/telemetrium_server.py` | Supported | REST/WebSocket server, 1000-entry store, HC-12 parsing, orbital GPS fallback. Broker receiver thread auto-reconnects after empty recv/socket errors and releases broken sockets. |
 | Dashboard UI | `ground-station/hil/cubesat-hil/dashboard/` | Supported | Polls `/api/latest` every second; WebSocket events are emitted but not used by the UI. |
 | Broker | `ground-station/microservices/comms_broker.py` | Supported | TCP pub/sub on port 5555; in-memory state. |
 | Telemetry bridge | `ground-station/microservices/telemetry_bridge.py` | Supported | Accepts nested `real` and flat telemetry payloads, canonical transform, HC-12 JSON, HTTP POST. |
@@ -141,7 +145,7 @@ kept for reference and are documented as such.
 | PyVista 3D viewer | `ground-station/microservices/visualizer_3d.py` | Legacy | Exported but not wired to the launcher; kept for reference. |
 | HIL visualizer | `ground-station/hil/cubesat-hil/visualizer.py` | Partial | Optional `--viz` visualizer; video recording on matplotlib backend, other backends not implemented. |
 | HIL simulator core | `ground-station/simulation/cubesat-sim/hil_simulator.py` + models | Supported | Attitude/orbit/power/thermal/magnetic models; kinematics simulation (simplified models). |
-| Realtime HIL pipeline | `ground-station/simulation/cubesat-sim/realtime_hil.py` | Partial | Mock/ground-station telemetry to broker/JSONL; GPS wired through `GpsHybrid`. |
+| Realtime HIL pipeline | `ground-station/simulation/cubesat-sim/realtime_hil.py` | Partial | Mock/ground-station telemetry to broker/JSONL; GPS wired through `GpsHybrid`; stale serial telemetry expires after 5 s and the serial port reopens after a device replug/read error (HW-04/05/07 verified on hardware). |
 | Full mission simulator | `ground-station/simulation/cubesat-sim/cubesat_full_sim.py` | Legacy | Standalone lifecycle simulation; not started by the launcher; kept for reference. |
 | RF simulator | `ground-station/simulation/rf_simulator.py` | Legacy | Simplified AX.25 encoder/decoder with optional Direwolf stub; not integrated with the launcher. |
 | Comms HIL | `ground-station/simulation/comms_hil.py` | Legacy | RF/HIL integration layer around `ground_station.py` and `rf_simulator.py`; not wired to the launcher. |

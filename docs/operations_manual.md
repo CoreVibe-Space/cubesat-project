@@ -118,7 +118,29 @@ curl http://localhost:5000/api/latest
   port. Running a second stack or opening the port in another monitor toggles
   DTR/reset on the ground-station MCU and can produce `[CRC FAIL]` diagnostics
   and brief telemetry/command interruptions. `start_hil.py` takes a local
-  single-instance lock and refuses to start a second stack.
+  single-instance lock and refuses to start a second stack. The GS MCU sketch
+  has a 20 ms frame-resync timeout, and `realtime_hil` expires stale telemetry
+  after 5 s and reopens the port after a device replug/read error; still close
+  external monitors (Arduino IDE serial monitor, `minicom`) while the stack is
+  running.
+- **Battery voltage / EPS (2026-12-27)**: the OBC reads the 1S cell through the
+  GPIO26/ADC0 divider (field-calibrated factor 2.12; accepted inside the
+  2.5–4.35 V window) and falls back to the INA219 0x40 system-bus voltage when
+  the divider reading is absent or outside that window. A 1S cell below 3.0 V
+  reports energy EMERGENCY and forces SAFE; charge it above 3.6 V and power
+  cycle to clear the critical fault. Recalibrate the factor with a simultaneous
+  DMM reading at the cell and GP26 if the divider changes. A `battery_mv` of
+  7600 mV right after boot is the startup placeholder until the first EPS tick.
+- **Firmware flashing**: build the submodule (`cubesat-obc` README) and flash
+  the Pico 2W in BOOTSEL mode with
+  `picotool load build_pico/src/cubesat_obc_pico.uf2` followed by
+  `picotool reboot` (the plain firmware UF2 at slot A works with the existing
+  bootloader; `cubesat_obc_combined.uf2` is the drag-and-drop alternative).
+  Flash the GS MCU (Arduino Nano/CH340, old bootloader) with
+  `arduino-cli upload -p /dev/cu.usbserial-1120 \
+  --fqbn arduino:avr:nano:cpu=atmega328old \
+  examples/arduino_ground_station/ground_station`
+  from `flight-software/cubesat-obc` with the stack stopped.
 
 ## 6. Troubleshooting
 
@@ -129,7 +151,11 @@ curl http://localhost:5000/api/latest
 | Serial port cannot open | Check cable/driver/permissions; use `--sim`/`--mock` or `--list-ports`. |
 | `--viz` fails | Optional GUI dependencies are missing; run without `--viz`. |
 | Viewer 3D port busy | Pass `--viewer3d-port <port>` or let `start_hil.py` choose a free port. |
-| GPS values missing/invalid | Ensure the broker/orbital path is running (or use `--orbital` / `--mock`); simulated fallback uses `GpsHybrid`. |
+| GPS values missing/invalid | Ensure the broker/orbital path is running (or use `--orbital` / `--mock`); simulated fallback uses `GpsHybrid`. On the bench, NEO-7M NMEA may stop streaming (check antenna/power; OBC logs `[gps_task] GPS no data timeout`). |
+| Dashboard commands show no responses | Check server log for `Command published: <cmd>`, HIL log for `[GS] Command sent: <cmd>`, and that telemetry is fresh (OBC online). `/api/responses` lists captured `[CMD] ...` lines; the server broker receiver reconnects automatically (stack restart after broker restart). `POWER_TEST`/`SOLAR_TEST` require the GS sketch with `[CMD]` prefixes. |
+| GS MCU prints `[CRC FAIL]` continuously after a reset | Flash the GS sketch with the 20 ms frame-resync timeout (submodule `e348039` or later); keep the port single-owner. |
+| Telemetry stale after USB replug | Wait ~5 s; `realtime_hil` logs `[GS] Link stale` then `[GS] Serial port reopened` and resumes. If another program owns the port, close it. |
+| `battery_mv` = 7600 mV at boot | Startup placeholder until the first EPS tick; if it persists, check the ADC/I2C init and firmware build (`adc_init` fix in submodule `5c488f7`). |
 
 ## 7. Backup, Updates, and Recovery
 

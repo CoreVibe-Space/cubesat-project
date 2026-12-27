@@ -6,6 +6,39 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Bench hardware verification report (`docs/verification_report.md`) covering
+  HW-01..HW-10, with the verification plan, SRS traceability and README links
+  updated (HW-01..HW-07 and HW-10 pass; HW-08 partial; HW-09 planned).
+- OBC battery voltage now read from the GPIO26/ADC0 resistor divider (field
+  calibrated factor 2.12, accepted inside the 2.5–4.35 V 1S window) with
+  INA219 system-bus fallback; `battery_mv`, `vbat_voltage` and
+  `obc_battery_soc` were validated with a charged 1S cell (3.96 V, 76 %).
+- GS MCU binary-frame resync timeout (20 ms quiet line) so a reset or byte
+  loss mid-frame realigns on the next sync word instead of looping on CRC
+  failures.
+
+### Fixed
+
+- Telemetry server broker receiver thread reconnects automatically after an
+  empty `recv` or socket error, releases broken sockets under a lock, and keeps
+  heartbeats alive; dashboard commands and `/api/responses` work after broker
+  interruptions.
+- Realtime HIL expires cached serial telemetry after 5 s without new data and
+  reopens the serial port on device disappearance/identity change or read
+  error, without resetting a live port on brief silence.
+- GS MCU keeps the `[CMD]` prefix on `POWER_TEST` and `SOLAR_TEST` responses so
+  the HIL capture and dashboard display the V/I/P values.
+- Test fixture stops the telemetry-server broker receiver thread before
+  installing mocks, removing a flaky `send_command` test when no broker runs.
+
+### Changed
+
+- Documentation refreshed for the current hardware/firmware state (README,
+  architecture, ICD, operations manual, SDD, testing, verification report and
+  plan).
+
 ## [0.1.0] - 2026-12-23
 
 First public release under the CoreVibe Space organization.

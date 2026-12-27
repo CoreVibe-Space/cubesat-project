@@ -46,14 +46,15 @@ Useful variants:
 
 ## Last Recorded Results
 
-Results verified on 2026-12-23 with Python 3.12.16:
+Results verified on 2026-12-27 with Python 3.12.16:
 
 | Suite | Result |
 |-------|--------|
-| Root (`tests/`) | 634 passed, 10 skipped |
+| Root (`tests/`) | 645 passed, 10 skipped |
 | Cubesat-sim | 59 passed |
 | Simulation | 19 passed |
 | Microservices | 17 passed |
+| `mypy .` | clean (88 source files) |
 
 Skipped tests are optional-hardware or platform-dependent cases and are
 reported explicitly rather than treated as passes.
@@ -74,13 +75,14 @@ marked with `# mypy: ignore-errors` as tracked typing debt (see
 
 `.github/workflows/ci.yml` defines these jobs:
 
-- `test` — installs requirements, runs flake8, black, mypy, then the root
-  pytest suite with coverage.
-- `test-integration` — runs `tests/integration/`.
-- `lint-all` — formatting and type-check passes on the full tree.
+- `lint` — flake8, black and mypy on the configured scope.
+- `test-ground-station` — root HIL/ground-station suite (`tests/`).
+- `test-microservices`, `test-simulation`, `test-cubesat-sim` — component
+  suites from their directories.
+- `actuator-emulator-doc-check` — verifies the planned-only actuator-emulator
+  status.
+- `submodule-check` — verifies the `cubesat-obc` submodule checkout.
 - `build-docker` — builds the repository Docker image.
-- `build-firmware` — checks the `cubesat-obc` submodule structure and attempts
-  a CMake firmware build when available.
 
 ## Writing Tests
 
