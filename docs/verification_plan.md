@@ -42,35 +42,32 @@ verification evidence:
 
 ## Recorded Verification Results
 
-Verified on 2026-12-23 with Python 3.12.16 in `.venv`:
+Verified on 2026-12-27 with Python 3.12.16 in `.venv`:
 
 | Check | Result |
 |-------|--------|
-| Root suite `pytest tests/` | 634 passed, 10 skipped |
+| Root suite `pytest tests/ --no-cov` | 639 passed, 10 skipped |
 | `cubesat-sim` suite | 59 passed |
 | `simulation` suite | 19 passed |
 | `microservices` suite | 17 passed |
-| `mypy .` | clean (87 files) |
+| `mypy .` | clean (88 files) |
 | `black --check` on changed Python files | clean |
 | `flake8 --select=E9,F63,F7,F82` on changed Python files | clean |
 | Secret scan (history) | 1 reviewed false positive in submodule clang-tidy config; no secrets found |
 
 The skipped root tests are optional-hardware or platform-dependent cases.
 
-## Hardware Verification Pending
+## Hardware Verification Results
 
-The following require physical hardware and are not covered by automated
-tests in this repository:
+Bench hardware verification is recorded in
+[verification_report.md](verification_report.md) (2026-12-27): HW-01..HW-06
+passed on Pico 2W USB + Arduino Nano GS MCU + HC-12; HW-07 (physical
+unplug/replug), HW-08 (live NEO-7M NMEA), HW-10 (2D viewer) and the 1S LiPo
+divider rewiring remain pending; HW-09 is blocked (actuator emulator planned).
 
-- Pico 2W USB telemetry and command link (HIL terminal against real firmware).
-- Ground-station serial adapter / HC-12 link reception and reconnect behavior.
-- GPS fix on the OBC NEO-7M and end-to-end GPS fix propagation.
-- Actuator emulator (planned; blocked until firmware/hardware exist).
-- Reconnection after broker/serial loss in a physical setup.
-
-Hardware evidence should record hardware revision, firmware commit, commands
-run, observed output, and pass/fail criteria before being accepted as
-verification evidence.
+Hardware evidence records hardware revision, firmware identity, commands run,
+observed output, and pass/fail criteria before being accepted as verification
+evidence.
 
 ## Entry and Exit Criteria
 

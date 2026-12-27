@@ -44,5 +44,5 @@ methods and evidence are tracked in `docs/verification_plan.md`.
 
 Automated verification evidence for these requirements is summarized in
 `docs/verification_plan.md` under "Recorded Verification Results". Hardware
-items not covered by automated tests are listed under "Hardware Verification
-Pending" in the same document.
+items not covered by automated tests are recorded under "Hardware Verification
+Results" in that document and in `docs/verification_report.md`.

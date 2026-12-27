@@ -139,6 +139,7 @@ See [docs/testing.md](docs/testing.md) for test layout and
 - [Software Requirements Specification (SRS)](docs/srs.md)
 - [Testing strategy](docs/testing.md)
 - [Verification and validation plan](docs/verification_plan.md)
+- [Hardware verification report](docs/verification_report.md)
 - [Security policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
