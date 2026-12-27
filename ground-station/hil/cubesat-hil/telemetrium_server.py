@@ -129,8 +129,9 @@ class TelemetryServer:
         self._packets_stored: int = 0
 
         # Broker connection
-        self._broker_socket = None
+        self._broker_socket: Optional[socket.socket] = None
         self._broker_connected = False
+        self._broker_lock = threading.Lock()
         self._broker_host = "127.0.0.1"
         self._broker_port = 5555
 
@@ -165,97 +166,105 @@ class TelemetryServer:
         self._orbital_thread.start()
 
     def _receive_orbital_state(self):
-        """Background thread to receive orbital_state and command_responses from broker.
+        """Background thread to receive broker messages and keep the link alive.
 
-        Also sends periodic heartbeats to keep the broker connection alive.
-        If the broker disconnects us (stale detection via topic_ttl), or the
-        socket dies, this thread marks _broker_connected = False so that
-        send_command() can re-establish the connection.
+        Reconnects on its own whenever the broker drops the connection (empty
+        recv, socket error, or failed heartbeat), so the server never leaves a
+        subscribed-but-unread socket behind.
         """
         import time
 
         buffer = b""
-        _last_hb = time.monotonic()
-        _hb_interval = 30.0  # send heartbeat every 30s to stay alive
+        last_hb = time.monotonic()
+        last_connect_attempt = 0.0
+        hb_interval = 30.0
+        reconnect_interval = 2.0
         while self._orbital_thread_running:
-            try:
-                if self._broker_connected and self._broker_socket:
-                    self._broker_socket.settimeout(0.1)
-                    data = self._broker_socket.recv(4096)
-                    if data:
-                        buffer += data
-                        while b"\n" in buffer:
-                            line, buffer = buffer.split(b"\n", 1)
-                            try:
-                                msg = json.loads(line.decode())
-                                topic = msg.get("topic", "")
-                                topic_str = topic.decode() if isinstance(topic, bytes) else topic
-                                if topic_str == "orbital_state":
-                                    odata = msg.get("data", {})
-                                    with self._orbital_lock:
-                                        self._last_orbital_state = {
-                                            "latitude": odata.get("latitude", 0.0),
-                                            "longitude": odata.get("longitude", 0.0),
-                                            "altitude": odata.get("altitude", 400.0),
-                                        }
-                                elif topic_str == "orbital_propagator":
-                                    # Orbital propagator publishes orbital_state to this topic
-                                    odata = msg.get("data", {})
-                                    with self._orbital_lock:
-                                        self._last_orbital_state = {
-                                            "latitude": odata.get("latitude", 0.0),
-                                            "longitude": odata.get("longitude", 0.0),
-                                            "altitude": odata.get("altitude", 400.0),
-                                        }
-                                elif topic_str == "command_responses":
-                                    response = msg.get("data", "")
-                                    if response:
-                                        response_str = (
-                                            response.decode()
-                                            if isinstance(response, bytes)
-                                            else response
-                                        )
-                                        logger.info(f"Response from broker: {response_str[:50]}")
-                                        self.add_command_response(response_str)
-                                elif topic_str == "telemetry":
-                                    self._process_broker_telemetry(msg.get("data", {}))
-                            except Exception as exc:
-                                logger.warning(f"Failed to process broker message: {exc}")
-                    else:
-                        # recv returned empty — broker closed the connection
-                        logger.warning("Broker connection closed (empty recv)")
-                        self._broker_connected = False
-                        break
+            now = time.monotonic()
+            sock = self._broker_socket
+            if not self._broker_connected or sock is None:
+                if now - last_connect_attempt >= reconnect_interval:
+                    last_connect_attempt = now
+                    if self._connect_to_broker():
+                        buffer = b""
+                        last_hb = time.monotonic()
+                        sock = self._broker_socket
+                if not self._broker_connected or sock is None:
+                    time.sleep(0.2)
+                    continue
 
-                    # Send periodic heartbeat so the broker never considers us stale
-                    now = time.monotonic()
-                    if now - _last_hb >= _hb_interval:
-                        try:
-                            hb = {"type": "HEARTBEAT"}
-                            self._broker_socket.send(json.dumps(hb).encode() + b"\n")
-                            _last_hb = now
-                        except Exception:
-                            pass
-                else:
-                    # Not connected — wait before retrying
-                    time.sleep(2.0)
+            try:
+                sock.settimeout(0.1)
+                data = sock.recv(4096)
+                if not data:
+                    logger.warning("Broker connection closed (empty recv)")
+                    self._drop_broker_socket(sock)
+                    continue
+                buffer += data
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    try:
+                        msg = json.loads(line.decode())
+                        topic = msg.get("topic", "")
+                        topic_str = topic.decode() if isinstance(topic, bytes) else topic
+                        if topic_str == "orbital_state":
+                            odata = msg.get("data", {})
+                            with self._orbital_lock:
+                                self._last_orbital_state = {
+                                    "latitude": odata.get("latitude", 0.0),
+                                    "longitude": odata.get("longitude", 0.0),
+                                    "altitude": odata.get("altitude", 400.0),
+                                }
+                        elif topic_str == "orbital_propagator":
+                            # Orbital propagator publishes orbital_state to this topic
+                            odata = msg.get("data", {})
+                            with self._orbital_lock:
+                                self._last_orbital_state = {
+                                    "latitude": odata.get("latitude", 0.0),
+                                    "longitude": odata.get("longitude", 0.0),
+                                    "altitude": odata.get("altitude", 400.0),
+                                }
+                        elif topic_str == "command_responses":
+                            response = msg.get("data", "")
+                            if response:
+                                response_str = (
+                                    response.decode() if isinstance(response, bytes) else response
+                                )
+                                logger.info(f"Response from broker: {response_str[:50]}")
+                                self.add_command_response(response_str)
+                        elif topic_str == "telemetry":
+                            self._process_broker_telemetry(msg.get("data", {}))
+                    except Exception as exc:
+                        logger.warning(f"Failed to process broker message: {exc}")
             except socket.timeout:
-                # Still send heartbeat on timeout (no data arrived this cycle)
-                if self._broker_connected and self._broker_socket:
-                    now = time.monotonic()
-                    if now - _last_hb >= _hb_interval:
-                        try:
-                            hb = {"type": "HEARTBEAT"}
-                            self._broker_socket.send(json.dumps(hb).encode() + b"\n")
-                            _last_hb = now
-                        except Exception:
-                            self._broker_connected = False
-                            break
+                pass
             except Exception:
                 logger.warning("Broker connection lost (recv error)")
-                self._broker_connected = False
-                break
+                self._drop_broker_socket(sock)
+                continue
+
+            now = time.monotonic()
+            if now - last_hb >= hb_interval:
+                try:
+                    hb = {"type": "HEARTBEAT"}
+                    sock.send(json.dumps(hb).encode() + b"\n")
+                    last_hb = now
+                except Exception:
+                    logger.warning("Broker heartbeat failed")
+                    self._drop_broker_socket(sock)
             time.sleep(0.01)
+
+    def _drop_broker_socket(self, sock) -> None:
+        """Close a broken broker socket and clear the connection state."""
+        with self._broker_lock:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+            if sock is self._broker_socket:
+                self._broker_socket = None
+                self._broker_connected = False
 
     def _process_broker_telemetry(self, data: dict) -> None:
         """Process telemetry data received from the broker and store it.
@@ -345,44 +354,68 @@ class TelemetryServer:
         except Exception as e:
             logger.warning(f"Failed to process broker telemetry: {e}")
 
-    def _connect_to_broker(self):
+    def _connect_to_broker(self) -> bool:
         """Establish connection to the message broker."""
-        try:
-            self._broker_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self._broker_socket.connect((self._broker_host, self._broker_port))
-
-            # Register with broker
-            reg_msg = {"type": "REGISTER", "component_type": "dashboard_server"}
-            self._broker_socket.send(json.dumps(reg_msg).encode() + b"\n")
-
-            # Subscribe to topics we want to receive
-            # orbital_propagator is the topic used by the orbital propagator microservice
-            for topic in ["telemetry", "orbital_state", "orbital_propagator", "command_responses"]:
-                sub_msg = {"type": "SUBSCRIBE", "topic": topic}
-                self._broker_socket.send(json.dumps(sub_msg).encode() + b"\n")
-
-            self._broker_connected = True
-            logger.info(f"Connected to broker at {self._broker_host}:{self._broker_port}")
-        except Exception as e:
-            logger.warning(f"Could not connect to broker: {e}")
+        with self._broker_lock:
+            old = self._broker_socket
+            self._broker_socket = None
             self._broker_connected = False
+            if old is not None:
+                try:
+                    old.close()
+                except Exception:
+                    pass
+            sock: Optional[socket.socket] = None
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(5.0)
+                sock.connect((self._broker_host, self._broker_port))
+
+                # Register with broker
+                reg_msg = {"type": "REGISTER", "component_type": "dashboard_server"}
+                sock.send(json.dumps(reg_msg).encode() + b"\n")
+
+                # Subscribe to topics we want to receive
+                # orbital_propagator is the topic used by the orbital propagator microservice
+                for topic in [
+                    "telemetry",
+                    "orbital_state",
+                    "orbital_propagator",
+                    "command_responses",
+                ]:
+                    sub_msg = {"type": "SUBSCRIBE", "topic": topic}
+                    sock.send(json.dumps(sub_msg).encode() + b"\n")
+
+                sock.settimeout(0.1)
+                self._broker_socket = sock
+                self._broker_connected = True
+                logger.info(f"Connected to broker at {self._broker_host}:{self._broker_port}")
+                return True
+            except Exception as e:
+                logger.warning(f"Could not connect to broker: {e}")
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
+                self._broker_connected = False
+                return False
 
     def send_command(self, command: str) -> bool:
         """Publish a command to the broker."""
-        if not self._broker_connected:
+        if not self._broker_connected or self._broker_socket is None:
             self._connect_to_broker()
 
-        if self._broker_connected:
+        sock = self._broker_socket
+        if self._broker_connected and sock is not None:
             try:
-                if self._broker_socket is None:
-                    return False
                 msg = {"type": "PUBLISH", "topic": "commands", "data": command}
-                self._broker_socket.send(json.dumps(msg).encode() + b"\n")
+                sock.send(json.dumps(msg).encode() + b"\n")
                 logger.info(f"Command published: {command}")
                 return True
             except Exception as e:
                 logger.error(f"Failed to publish command: {e}")
-                self._broker_connected = False
+                self._drop_broker_socket(sock)
         return False
 
     @property
