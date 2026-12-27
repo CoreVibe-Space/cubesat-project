@@ -1050,7 +1050,8 @@ class MockSatelliteLink(SatelliteLinkBase):
         return resp
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser for realtime_hil."""
     parser = argparse.ArgumentParser(
         description="Realtime HIL Simulator - integrates real satellite data with simulator"
     )
@@ -1092,6 +1093,17 @@ def main():
     )
     parser.add_argument("--no-log", action="store_true", help="Disable logging")
     parser.add_argument("--list-ports", action="store_true", help="List available serial ports")
+    parser.add_argument(
+        "--startup-wait",
+        type=float,
+        default=3.0,
+        help="Seconds to wait for initial satellite data (default: 3.0)",
+    )
+    return parser
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
 
     if args.list_ports:
@@ -1163,7 +1175,7 @@ def main():
         print(f"[RT-HIL] Logging to: {log_file}")
 
     print(f"[RT-HIL] Waiting for initial data from satellite...")
-    time.sleep(3)  # Wait for satellite to send telemetry
+    time.sleep(args.startup_wait)  # Wait for satellite to send telemetry
 
     # Display header
     print(
