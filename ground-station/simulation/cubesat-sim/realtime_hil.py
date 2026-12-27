@@ -456,6 +456,26 @@ class GroundStationLink(SatelliteLinkBase):
         except OSError:
             return None
 
+    def _handle_alive(self) -> bool:
+        """Best-effort check that the open handle still maps to a live tty."""
+        if self._ser is None:
+            return False
+        try:
+            fd = self._ser.fileno()
+        except Exception:
+            return False
+        if not isinstance(fd, int) or fd < 0:
+            return False
+        try:
+            import termios
+        except Exception:
+            return True
+        try:
+            termios.tcgetattr(fd)
+            return True
+        except Exception:
+            return False
+
     def _report_stale_and_maybe_reconnect(self, now: float) -> None:
         """Warn once per outage; reopen only after a disappeared port returns.
 
@@ -475,6 +495,8 @@ class GroundStationLink(SatelliteLinkBase):
             self._needs_reopen = True
             return
         if self._port_identity is not None and port_identity != self._port_identity:
+            self._needs_reopen = True
+        if not self._handle_alive():
             self._needs_reopen = True
         if not self._needs_reopen:
             return

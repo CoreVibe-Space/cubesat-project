@@ -441,6 +441,7 @@ class TestGroundStationLinkStale:
         link._ser = self._serial_for(self._line())
         link._port_identity = 1
         link._read_port_identity = lambda: 1
+        link._handle_alive = lambda: True
         monkeypatch.setattr("realtime_hil.time.monotonic", lambda: clock[0])
         assert link.get_latest() is not None
         return link
@@ -500,6 +501,18 @@ class TestGroundStationLinkStale:
         link.start = MagicMock()
 
         identity[0] = 2
+        clock[0] = 106.0
+        assert link.get_latest() is None
+        assert attempts == [1]
+
+    def test_dead_handle_triggers_reopen_when_port_exists(self, monkeypatch):
+        clock = [100.0]
+        link = self._link_with_data(monkeypatch, clock)
+        link._handle_alive = lambda: False
+        attempts = []
+        link.connect = lambda: attempts.append(1) or False
+        link.start = MagicMock()
+
         clock[0] = 106.0
         assert link.get_latest() is None
         assert attempts == [1]
