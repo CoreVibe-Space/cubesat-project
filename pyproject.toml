@@ -43,6 +43,9 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-v --cov=. --cov-report=term-missing --cov-report=html"
 pythonpath = ["."]
+markers = [
+    "system: simulated full-system testbench scenarios (real subprocesses, ephemeral ports)",
+]
 
 [tool.black]
 line-length = 100
@@ -51,6 +54,8 @@ target-version = ["py39", "py310", "py311", "py312"]
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
+explicit_package_bases = true
+mypy_path = "."
 # Excluded from typing analysis: local virtualenvs, build output and
 # the cubesat-obc submodule (has its own repo/CI). Optional GUI viewers are excluded
 # from strict typing scope; core modules are checked.
