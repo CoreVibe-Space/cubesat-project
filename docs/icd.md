@@ -9,16 +9,19 @@ must update this document and the corresponding tests.
 ### 1.1 Pico ↔ HIL terminal (USB serial)
 
 - Default serial settings: **115200 baud, 8N1** (`pico_comm.py`).
-- Newline-delimited text telemetry:
+- Newline-delimited text telemetry (debug stream; example):
 
 ```text
-[telemetry] mode=3 att=[0.01,-0.02,0.50] flags=0x03
+[telemetry] Tx mode=3 att=[-0.1,0.0,-1.6] temp=30.0 lux=110.8 batt=4456mV bus=4464mV flags=0x1F
 ```
 
   `att` is roll/pitch/yaw in radians (or degrees depending on parser path);
   `flags` bit definitions: `0x01` IMU valid, `0x02` temperature valid,
-  bits 5–7 energy state; `mode` uses FlightMode values (0 BOOT, 1 SAFE,
-  2 DETUMBLE, 3 NOMINAL, 4 DIAGNOSTIC, 5 PAYLOAD).
+  `0x04` humidity valid, `0x08` lux valid, `0x10` RTC valid, bits 5–7 energy
+  state; `mode` uses FlightMode values (0 BOOT, 1 SAFE, 2 DETUMBLE,
+  3 NOMINAL, 4 DIAGNOSTIC, 5 PAYLOAD). `batt` is the EPS battery voltage
+  reported by the OBC (GPIO26/ADC0 divider in the 1S window, otherwise INA219
+  fallback); `bus` is the INA219 0x40 system-bus voltage.
 - Binary framing (`protocol_binary.py`):
 
 ```text
@@ -40,6 +43,15 @@ must update this document and the corresponding tests.
 - HC-12 JSON: `[JSON]{"ts":...,...}` (see §2)
 - Pico text: `[telemetry] mode=... att=[...] flags=0x...`
 - `[TLM] m=... a=... t=...` compact format.
+
+The GS MCU decodes the OBC binary telemetry frame `[0xAA][0x55][64-byte
+telemetry_packet_t]` into `>Mode=... Roll=... Pitch=... Yaw=... IMU=...`
+lines and parses text command responses. A 20 ms quiet-line timeout resets a
+partial binary frame so the parser realigns after a mid-frame reset. Command
+responses are relayed as `[CMD] ...` lines; in particular `POWER_TEST` returns
+`[CMD] POWER: reading INA219...` then `[CMD] POWER: V=<mV> mV, I=<mA> mA,
+P=<mW> mW`, and `SOLAR_TEST` returns `[CMD] SOLAR: reading solar INA219...`
+then `[CMD] SOLAR: V=<mV> mV, I=<mA> mA, P=<mW> mW`.
 
 ## 2. HC-12 JSON Telemetry Packet
 
@@ -63,7 +75,7 @@ before the `"c"` field is appended; `"c"` is two uppercase hex digits.
 | `sy` | float | Sun sensor Y |
 | `sol` | int | Solar current (mA) |
 | `bat` | int | Battery state of charge (0–100%, simulated unless noted) |
-| `b` | int | Raw battery-sense voltage (mV), optional |
+| `b` | int | Raw battery-sense voltage (mV), optional (OBC EPS: GPIO26/ADC0 divider when inside the 2.5–4.35 V 1S window, otherwise INA219 bus voltage) |
 | `sp` | [int,int,int] | Solar voltage (mV), current (mA), power (mW), optional |
 | `f` | int | Flags bitmask |
 | `c` | string | CRC-8 hex |
@@ -71,6 +83,9 @@ before the `"c"` field is appended; `"c"` is two uppercase hex digits.
 The server may estimate `obc_battery_soc` from `b` using an approximate 1S
 LiPo curve when the reading is a plausible cell voltage (2.5–4.35 V); readings
 outside that range (for example a 5 V boost rail) are left without a SoC.
+The OBC firmware divider factor is field-calibrated (2.12 as of 2026-12-27:
+`V_batt = 2.84 V`, `V_ADC(GP26) = 1.34 V`); recalibrate it with a simultaneous
+DMM reading whenever the divider changes.
 
 Example:
 
