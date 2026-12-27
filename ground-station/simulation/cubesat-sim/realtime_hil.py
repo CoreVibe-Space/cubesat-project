@@ -392,6 +392,9 @@ class GroundStationLink(SatelliteLinkBase):
     Format: Mode=0 Roll=-1.40 Pitch=0.60 Yaw=-1.30 IMU=OK Temp=OK Energy=0 GPS=NO FIX
     """
 
+    STALE_TIMEOUT_S = 5.0
+    RECONNECT_INTERVAL_S = 5.0
+
     def __init__(self, port: str, baudrate: int = 9600):
         self.port = port
         self.baudrate = baudrate
@@ -399,6 +402,9 @@ class GroundStationLink(SatelliteLinkBase):
         self._latest_data = RealtimeData()
         self._buffer = b""
         self._responses: list[str] = []
+        self._last_rx_time: Optional[float] = None
+        self._last_reconnect_time = 0.0
+        self._stale_reported = False
 
     def connect(self) -> bool:
         try:
@@ -425,6 +431,33 @@ class GroundStationLink(SatelliteLinkBase):
     def stop(self):
         if self._ser and self._ser.is_open:
             self._ser.close()
+
+    def _reconnect(self) -> bool:
+        """Close the serial handle and try to reopen the link once."""
+        if self._ser is not None:
+            try:
+                self._ser.close()
+            except Exception:
+                pass
+            self._ser = None
+        if self.connect():
+            self.start()
+            print(f"[GS] Link reconnected on {self.port}", file=sys.stderr)
+            return True
+        return False
+
+    def _report_stale_and_maybe_reconnect(self, now: float) -> None:
+        """Warn once per outage and retry the serial link at a bounded rate."""
+        if not self._stale_reported:
+            print(
+                f"[GS] Link stale: no telemetry for >{self.STALE_TIMEOUT_S:.0f}s",
+                file=sys.stderr,
+            )
+            self._stale_reported = True
+        if now - self._last_reconnect_time >= self.RECONNECT_INTERVAL_S:
+            self._last_reconnect_time = now
+            if self._reconnect():
+                self._last_rx_time = now
 
     def start(self):
         """Initialize the GS MCU: wait for boot, then set JSON telemetry format.
@@ -835,8 +868,12 @@ class GroundStationLink(SatelliteLinkBase):
         telemetry with live real data.
         """
         if not self._ser or not self._ser.is_open:
+            now = time.monotonic()
+            if self._last_rx_time is not None and now - self._last_rx_time > self.STALE_TIMEOUT_S:
+                self._report_stale_and_maybe_reconnect(now)
             return None
 
+        updated = False
         try:
             while self._ser.in_waiting:
                 data = self._ser.read(self._ser.in_waiting)
@@ -851,18 +888,25 @@ class GroundStationLink(SatelliteLinkBase):
                     if parsed:
                         # Once we've seen a [JSON] packet, ignore stale [TLM]
                         # packets leftover from before the format switch.
+                        accepted = False
                         if "[JSON]" in line:
                             self._latest_data = parsed
                             self._json_seen = True
+                            accepted = True
                         elif "[TLM]" in line:
                             # Only accept [TLM] if we haven't seen JSON yet
                             if not getattr(self, "_json_seen", False):
                                 self._latest_data = parsed
+                                accepted = True
                         elif "Mode=" in line:
                             if not getattr(self, "_json_seen", False):
                                 self._latest_data = parsed
+                                accepted = True
                         else:
                             self._latest_data = parsed
+                            accepted = True
+                        if accepted:
+                            updated = True
                 elif line.lstrip().startswith("[CMD]"):
                     # Capture command responses only; firmware boot menus and
                     # diagnostic lines (e.g. [CRC FAIL]) are not command replies.
@@ -872,7 +916,25 @@ class GroundStationLink(SatelliteLinkBase):
         except Exception:
             pass
 
-        return self._latest_data if self._latest_data.received else None
+        if updated:
+            self._last_rx_time = time.monotonic()
+            self._stale_reported = False
+
+        if not self._latest_data.received:
+            return None
+
+        now = time.monotonic()
+        if self._last_rx_time is None:
+            self._last_rx_time = now
+            return self._latest_data
+
+        if now - self._last_rx_time <= self.STALE_TIMEOUT_S:
+            return self._latest_data
+
+        # The serial device may still look open after being unplugged; never
+        # republish cached telemetry as if it were live.
+        self._report_stale_and_maybe_reconnect(now)
+        return None
 
     def get_responses(self) -> list[str]:
         """Get and clear captured responses."""

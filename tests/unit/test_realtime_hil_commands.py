@@ -392,3 +392,94 @@ class TestGroundStationLinkSendCommand:
         """send_command handles serial write exception gracefully."""
         link._ser.write.side_effect = Exception("Write timeout")
         assert link.send_command("STATUS") is False
+
+
+class TestGroundStationLinkStale:
+    """GroundStationLink never republishes cached telemetry after link loss."""
+
+    @staticmethod
+    def _line(humidity=50.2):
+        return (
+            ">Mode=3 Roll=-0.1 Pitch=0.0 Yaw=-1.5 IMU=OK Temp=25.1C "
+            f"Hum={humidity}% Lux=8 RTC=1798056404 Sun=[0.30,0.27] Energy=0 "
+            "GPS=OK Sats=9 Lat=-34.78053 Lon=-58.28802 Alt=22 V=4892mV I=136mA "
+            "P=665mW Bat=3800mV SolarV=32mV SolarI=0mA SolarP=0mW ts=1722128 CRC=D"
+        )
+
+    @staticmethod
+    def _serial_for(line):
+        mock_ser = MagicMock()
+        mock_ser.is_open = True
+        data = (line + "\r\n").encode()
+        mock_ser.in_waiting = len(data)
+
+        def _read_available(_n):
+            mock_ser.in_waiting = 0
+            return data
+
+        mock_ser.read.side_effect = _read_available
+        return mock_ser
+
+    def test_cached_telemetry_returned_within_timeout(self, monkeypatch):
+        from realtime_hil import GroundStationLink
+
+        link = GroundStationLink("/dev/ttyUSB0")
+        link._ser = self._serial_for(self._line())
+        clock = [100.0]
+        monkeypatch.setattr("realtime_hil.time.monotonic", lambda: clock[0])
+
+        assert link.get_latest() is not None
+        clock[0] = 104.0
+        latest = link.get_latest()
+        assert latest is not None
+        assert latest.humidity == pytest.approx(50.2)
+
+    def test_stale_telemetry_returns_none_and_throttles_reconnect(self, monkeypatch, capsys):
+        from realtime_hil import GroundStationLink
+
+        link = GroundStationLink("/dev/ttyUSB0")
+        link._ser = self._serial_for(self._line())
+        clock = [100.0]
+        monkeypatch.setattr("realtime_hil.time.monotonic", lambda: clock[0])
+        assert link.get_latest() is not None
+
+        attempts = []
+        link.connect = lambda: attempts.append(1) or False
+        link.start = MagicMock()
+
+        clock[0] = 106.0
+        assert link.get_latest() is None
+        assert len(attempts) == 1
+        assert "Link stale" in capsys.readouterr().err
+
+        clock[0] = 108.0
+        assert link.get_latest() is None
+        assert len(attempts) == 1
+
+        clock[0] = 111.0
+        assert link.get_latest() is None
+        assert len(attempts) == 2
+
+    def test_recovers_after_reconnect(self, monkeypatch):
+        from realtime_hil import GroundStationLink
+
+        link = GroundStationLink("/dev/ttyUSB0")
+        link._ser = self._serial_for(self._line())
+        clock = [100.0]
+        monkeypatch.setattr("realtime_hil.time.monotonic", lambda: clock[0])
+        assert link.get_latest() is not None
+
+        def fake_connect():
+            link._ser = self._serial_for(self._line(humidity=61.5))
+            return True
+
+        link.connect = fake_connect
+        link.start = MagicMock()
+
+        clock[0] = 106.0
+        assert link.get_latest() is None
+        assert link.start.called
+
+        latest = link.get_latest()
+        assert latest is not None
+        assert latest.humidity == pytest.approx(61.5)
