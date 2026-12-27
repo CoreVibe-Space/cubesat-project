@@ -405,7 +405,8 @@ class GroundStationLink(SatelliteLinkBase):
         self._last_rx_time: Optional[float] = None
         self._last_reconnect_time = 0.0
         self._stale_reported = False
-        self._device_missing = False
+        self._needs_reopen = False
+        self._port_identity: Optional[int] = None
 
     def connect(self) -> bool:
         try:
@@ -417,6 +418,7 @@ class GroundStationLink(SatelliteLinkBase):
                 stopbits=serial.STOPBITS_ONE,
                 timeout=0.1,
             )
+            self._port_identity = self._read_port_identity()
             return True
         except serial.SerialException as e:
             print(f"[GS] Connection error: {e}", file=sys.stderr)
@@ -447,9 +449,12 @@ class GroundStationLink(SatelliteLinkBase):
             return True
         return False
 
-    def _port_exists(self) -> bool:
-        """True when the configured serial device node is currently present."""
-        return os.path.exists(self.port)
+    def _read_port_identity(self) -> Optional[int]:
+        """Return the current device node identity, or None when it is absent."""
+        try:
+            return os.stat(self.port).st_rdev
+        except OSError:
+            return None
 
     def _report_stale_and_maybe_reconnect(self, now: float) -> None:
         """Warn once per outage; reopen only after a disappeared port returns.
@@ -457,7 +462,7 @@ class GroundStationLink(SatelliteLinkBase):
         Reopening a serial port toggles DTR and resets the GS MCU, so a brief
         silence on a live port must not trigger a reconnect loop. A live handle
         recovers by itself as soon as telemetry resumes; only a port that went
-        away and came back needs to be reopened.
+        away and came back (or a handle that raised on read) is reopened.
         """
         if not self._stale_reported:
             print(
@@ -465,16 +470,18 @@ class GroundStationLink(SatelliteLinkBase):
                 file=sys.stderr,
             )
             self._stale_reported = True
-        port_present = self._port_exists()
-        if not port_present:
-            self._device_missing = True
+        port_identity = self._read_port_identity()
+        if port_identity is None:
+            self._needs_reopen = True
             return
-        if not self._device_missing:
+        if self._port_identity is not None and port_identity != self._port_identity:
+            self._needs_reopen = True
+        if not self._needs_reopen:
             return
         if now - self._last_reconnect_time >= self.RECONNECT_INTERVAL_S:
             self._last_reconnect_time = now
             if self._reconnect():
-                self._device_missing = False
+                self._needs_reopen = False
 
     def start(self):
         """Initialize the GS MCU: wait for boot, then set JSON telemetry format.
@@ -931,7 +938,11 @@ class GroundStationLink(SatelliteLinkBase):
                     if len(self._responses) > 200:
                         self._responses = self._responses[-200:]
         except Exception:
-            pass
+            self._needs_reopen = True
+            now = time.monotonic()
+            if self._last_rx_time is not None and now - self._last_rx_time > self.STALE_TIMEOUT_S:
+                self._report_stale_and_maybe_reconnect(now)
+            return None
 
         if updated:
             self._last_rx_time = time.monotonic()

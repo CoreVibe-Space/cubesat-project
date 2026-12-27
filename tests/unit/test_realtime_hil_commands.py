@@ -6,7 +6,7 @@ Tests MockSatelliteLink command send/receive cycle and BrokerClient.get_command(
 import sys
 import os
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 import pytest
 
 sys.path.insert(
@@ -439,6 +439,8 @@ class TestGroundStationLinkStale:
 
         link = GroundStationLink("/dev/ttyUSB0")
         link._ser = self._serial_for(self._line())
+        link._port_identity = 1
+        link._read_port_identity = lambda: 1
         monkeypatch.setattr("realtime_hil.time.monotonic", lambda: clock[0])
         assert link.get_latest() is not None
         return link
@@ -446,7 +448,6 @@ class TestGroundStationLinkStale:
     def test_stale_telemetry_returns_none_without_touching_live_port(self, monkeypatch, capsys):
         clock = [100.0]
         link = self._link_with_data(monkeypatch, clock)
-        link._port_exists = lambda: True
         attempts = []
         link.connect = lambda: attempts.append(1) or False
         link.start = MagicMock()
@@ -463,8 +464,8 @@ class TestGroundStationLinkStale:
     def test_missing_device_waits_for_port_and_throttles_reconnect(self, monkeypatch):
         clock = [100.0]
         link = self._link_with_data(monkeypatch, clock)
-        present = [False]
-        link._port_exists = lambda: present[0]
+        identity = [None]
+        link._read_port_identity = lambda: identity[0]
         attempts = []
         link.connect = lambda: attempts.append(1) or False
         link.start = MagicMock()
@@ -477,7 +478,7 @@ class TestGroundStationLinkStale:
         assert link.get_latest() is None
         assert attempts == []
 
-        present[0] = True
+        identity[0] = 1
         assert link.get_latest() is None
         assert attempts == [1]
 
@@ -489,14 +490,29 @@ class TestGroundStationLinkStale:
         assert link.get_latest() is None
         assert attempts == [1, 1]
 
+    def test_changed_port_identity_triggers_reopen_without_missing_window(self, monkeypatch):
+        clock = [100.0]
+        link = self._link_with_data(monkeypatch, clock)
+        identity = [1]
+        link._read_port_identity = lambda: identity[0]
+        attempts = []
+        link.connect = lambda: attempts.append(1) or False
+        link.start = MagicMock()
+
+        identity[0] = 2
+        clock[0] = 106.0
+        assert link.get_latest() is None
+        assert attempts == [1]
+
     def test_reopens_after_replug_and_requires_fresh_data(self, monkeypatch):
         clock = [100.0]
         link = self._link_with_data(monkeypatch, clock)
-        present = [False]
-        link._port_exists = lambda: present[0]
+        identity = [None]
+        link._read_port_identity = lambda: identity[0]
 
         def fake_connect():
             link._ser = self._serial_for(self._line(humidity=61.5))
+            link._port_identity = 2
             return True
 
         link.connect = fake_connect
@@ -504,7 +520,7 @@ class TestGroundStationLinkStale:
 
         clock[0] = 106.0
         assert link.get_latest() is None
-        present[0] = True
+        identity[0] = 2
         assert link.get_latest() is None
         assert link.start.called
 
@@ -515,8 +531,8 @@ class TestGroundStationLinkStale:
     def test_reopen_without_data_does_not_republish_cache(self, monkeypatch):
         clock = [100.0]
         link = self._link_with_data(monkeypatch, clock)
-        present = [False]
-        link._port_exists = lambda: present[0]
+        identity = [None]
+        link._read_port_identity = lambda: identity[0]
         empty_serial = MagicMock()
         empty_serial.is_open = True
         empty_serial.in_waiting = 0
@@ -524,6 +540,7 @@ class TestGroundStationLinkStale:
 
         def fake_connect():
             link._ser = empty_serial
+            link._port_identity = 2
             return True
 
         link.connect = fake_connect
@@ -531,8 +548,30 @@ class TestGroundStationLinkStale:
 
         clock[0] = 106.0
         assert link.get_latest() is None
-        present[0] = True
+        identity[0] = 2
         clock[0] = 107.0
         assert link.get_latest() is None
         clock[0] = 108.0
         assert link.get_latest() is None
+
+    def test_read_error_marks_handle_for_reopen(self, monkeypatch):
+        clock = [100.0]
+        link = self._link_with_data(monkeypatch, clock)
+        identity = [1]
+        link._read_port_identity = lambda: identity[0]
+        broken = MagicMock()
+        broken.is_open = True
+        type(broken).in_waiting = PropertyMock(side_effect=OSError("device gone"))
+        link._ser = broken
+        attempts = []
+        link.connect = lambda: attempts.append(1) or False
+        link.start = MagicMock()
+
+        clock[0] = 101.0
+        assert link.get_latest() is None
+        assert link._needs_reopen is True
+        assert attempts == []
+
+        clock[0] = 106.0
+        assert link.get_latest() is None
+        assert attempts == [1]
