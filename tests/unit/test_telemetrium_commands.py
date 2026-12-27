@@ -31,6 +31,8 @@ class TestSendCommand:
         from telemetrium_server import TelemetryServer
 
         srv = TelemetryServer()
+        srv._orbital_thread_running = False
+        srv._orbital_thread.join(timeout=1.0)
         srv._broker_socket = MagicMock()
         srv._broker_connected = True
         return srv
