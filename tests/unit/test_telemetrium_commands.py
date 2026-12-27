@@ -108,3 +108,161 @@ class TestFastGetfqdn:
         from telemetrium_server import fast_getfqdn
 
         assert fast_getfqdn("myhost.local") == "myhost.local"
+
+
+class TestBrokerReconnect:
+    """Broker receiver thread must recover without leaving unread sockets."""
+
+    @staticmethod
+    def _server():
+        import threading
+        from telemetrium_server import TelemetryServer
+
+        srv = TelemetryServer.__new__(TelemetryServer)
+        srv._orbital_thread_running = True
+        srv._broker_socket = None
+        srv._broker_connected = False
+        srv._broker_lock = threading.Lock()
+        srv._orbital_lock = threading.Lock()
+        srv._last_orbital_state = {"latitude": 0.0, "longitude": 0.0, "altitude": 400.0}
+        srv._responses = []
+        srv._responses_lock = threading.Lock()
+        srv._process_broker_telemetry = MagicMock()
+        return srv
+
+    def test_receive_loop_reconnects_after_closed_socket(self):
+        import socket
+        import threading
+        import time
+
+        srv = self._server()
+        events = []
+
+        class ClosedSocket:
+            def settimeout(self, timeout):
+                pass
+
+            def recv(self, size):
+                events.append("recv")
+                return b""
+
+            def close(self):
+                events.append("close")
+
+        class GoodSocket:
+            def __init__(self):
+                self.recv_calls = 0
+                self.sent = []
+
+            def settimeout(self, timeout):
+                pass
+
+            def recv(self, size):
+                self.recv_calls += 1
+                if self.recv_calls == 1:
+                    payload = {"topic": "command_responses", "data": "[CMD] OK"}
+                    return json.dumps(payload).encode() + b"\n"
+                raise socket.timeout()
+
+            def send(self, data):
+                self.sent.append(data)
+                return len(data)
+
+            def close(self):
+                pass
+
+        good = GoodSocket()
+        connects = []
+
+        def fake_connect():
+            connects.append(1)
+            srv._broker_socket = good
+            srv._broker_connected = True
+            return True
+
+        srv._connect_to_broker = fake_connect
+        srv._broker_socket = ClosedSocket()
+        srv._broker_connected = True
+
+        thread = threading.Thread(target=srv._receive_orbital_state, daemon=True)
+        thread.start()
+        time.sleep(0.3)
+        srv._orbital_thread_running = False
+        thread.join(timeout=2.0)
+
+        assert not thread.is_alive()
+        assert "close" in events
+        assert len(connects) >= 1
+        assert good.recv_calls >= 2
+        assert srv.get_command_responses() == ["[CMD] OK"]
+
+    def test_receive_loop_reconnects_after_recv_error(self):
+        import socket
+        import threading
+        import time
+
+        srv = self._server()
+
+        class ErrorSocket:
+            def settimeout(self, timeout):
+                pass
+
+            def recv(self, size):
+                raise OSError("boom")
+
+            def close(self):
+                pass
+
+        class IdleSocket:
+            def __init__(self):
+                self.recv_calls = 0
+
+            def settimeout(self, timeout):
+                pass
+
+            def recv(self, size):
+                self.recv_calls += 1
+                raise socket.timeout()
+
+            def send(self, data):
+                return len(data)
+
+            def close(self):
+                pass
+
+        idle = IdleSocket()
+        connects = []
+
+        def fake_connect():
+            connects.append(1)
+            srv._broker_socket = idle
+            srv._broker_connected = True
+            return True
+
+        srv._connect_to_broker = fake_connect
+        srv._broker_socket = ErrorSocket()
+        srv._broker_connected = True
+
+        thread = threading.Thread(target=srv._receive_orbital_state, daemon=True)
+        thread.start()
+        time.sleep(0.2)
+        srv._orbital_thread_running = False
+        thread.join(timeout=2.0)
+
+        assert not thread.is_alive()
+        assert len(connects) >= 1
+        assert idle.recv_calls > 0
+
+    def test_send_command_reconnects_when_disconnected(self):
+        srv = self._server()
+        sock = MagicMock()
+
+        def fake_connect():
+            srv._broker_socket = sock
+            srv._broker_connected = True
+            return True
+
+        srv._connect_to_broker = fake_connect
+        assert srv.send_command("STATUS") is True
+        msg = json.loads(sock.send.call_args[0][0].decode())
+        assert msg["data"] == "STATUS"
