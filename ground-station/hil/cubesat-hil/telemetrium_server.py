@@ -114,11 +114,15 @@ class TelemetryServer:
     - GPS fallback from orbital propagator (when OBC GPS invalid)
     """
 
-    def __init__(self, max_telemetry: int = 1000):
+    def __init__(
+        self, max_telemetry: int = 1000, broker_host: str = "127.0.0.1", broker_port: int = 5555
+    ):
         """Initialize server.
 
         Args:
             max_telemetry: Maximum telemetry entries to store
+            broker_host: Broker host to connect to
+            broker_port: Broker port to connect to
         """
         self._parser = HC12Parser()
         self._store = TelemetryStore(max_size=max_telemetry)
@@ -132,8 +136,8 @@ class TelemetryServer:
         self._broker_socket: Optional[socket.socket] = None
         self._broker_connected = False
         self._broker_lock = threading.Lock()
-        self._broker_host = "127.0.0.1"
-        self._broker_port = 5555
+        self._broker_host = broker_host
+        self._broker_port = broker_port
 
         # GPS Fallback: Store last orbital state from propagator
         self._last_orbital_state = {"latitude": 0.0, "longitude": 0.0, "altitude": 400.0}
@@ -586,8 +590,12 @@ _flask_app: Any = None
 _socketio: Any = None
 
 
-def create_app():
+def create_app(broker_host: str = "127.0.0.1", broker_port: int = 5555):
     """Create and configure Flask application.
+
+    Args:
+        broker_host: Broker host to connect to
+        broker_port: Broker port to connect to
 
     Returns:
         Configured Flask app (with SocketIO if available)
@@ -609,7 +617,7 @@ def create_app():
         logger.warning("Flask-SocketIO not available - WebSocket disabled")
 
     # Initialize server
-    _server = TelemetryServer()
+    _server = TelemetryServer(broker_host=broker_host, broker_port=broker_port)
 
     # Register routes
     _register_routes(_flask_app)
@@ -906,6 +914,18 @@ def parse_args(argv=None):
         default=DEFAULT_PORT,
         help=f"Port to listen on (default: {DEFAULT_PORT})",
     )
+    parser.add_argument(
+        "--broker-host",
+        type=str,
+        default="127.0.0.1",
+        help="Broker host (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--broker-port",
+        type=int,
+        default=5555,
+        help="Broker port (default: 5555)",
+    )
     return parser.parse_args(argv)
 
 
@@ -926,7 +946,7 @@ def main(argv=None):
     # Avoid a blocking reverse DNS lookup during Werkzeug server bind.
     socket.getfqdn = fast_getfqdn
     logger.info(f"Starting Telemetry Server on http://0.0.0.0:{port}")
-    app = create_app()
+    app = create_app(broker_host=args.broker_host, broker_port=args.broker_port)
 
     import signal
     import sys
