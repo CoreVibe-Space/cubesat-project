@@ -83,6 +83,10 @@ before the `"c"` field is appended; `"c"` is two uppercase hex digits.
 The server may estimate `obc_battery_soc` from `b` using an approximate 1S
 LiPo curve when the reading is a plausible cell voltage (2.5–4.35 V); readings
 outside that range (for example a 5 V boost rail) are left without a SoC.
+The dashboard shows `obc_battery_soc` for the main battery charge display when
+present, falling back to `bat` (simulated) and then voltage-based estimation.
+Broker-path socket emits (`telemetry`) include `obc_battery_soc` alongside the
+stored `/api/latest` record.
 The OBC firmware divider factor is field-calibrated (2.12 as of 2026-12-27:
 `V_batt = 2.84 V`, `V_ADC(GP26) = 1.34 V`); recalibrate it with a simultaneous
 DMM reading whenever the divider changes.

@@ -337,17 +337,18 @@ class TelemetryServer:
                 # a plausible 1S LiPo cell voltage reading.
                 if real.get("obc_battery_soc", 0) > 0:
                     self._store._buffer[-1]["obc_battery_soc"] = int(
-                        real.get("obc_battery_soc") * 100
+                        round(real.get("obc_battery_soc") * 100)
                     )
                 else:
                     soc = lipo_1s_soc_percent(telemetry.battery_mv)
                     if soc is not None:
                         self._store._buffer[-1]["obc_battery_soc"] = int(round(soc))
                 self._packets_stored += 1
+                record = dict(self._store._buffer[-1])
             self._packets_received += 1
 
             if _socketio is not None:
-                _socketio.emit("telemetry", telemetry.to_dict())
+                _socketio.emit("telemetry", record)
 
             logger.debug(
                 f"Broker telemetry stored and emitted: mode={telemetry.mission_phase}, "

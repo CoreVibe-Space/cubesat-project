@@ -94,6 +94,22 @@ class TestDashboardUI:
         for func in required_functions:
             assert func in content, f"Missing function: {func}"
 
+    def test_js_prefers_real_obc_battery_soc_for_battery_display(self):
+        """Battery charge display resolves the real OBC SoC before the simulated one."""
+        js_path = os.path.join(DASHBOARD_BASE, "static", "js", "dashboard.js")
+
+        with open(js_path, "r") as f:
+            content = f.read()
+
+        assert "function resolveBatteryPercent(telemetry)" in content
+        assert content.count("resolveBatteryPercent(telemetry)") >= 3
+
+        helper_start = content.index("function resolveBatteryPercent")
+        helper_body = content[helper_start : content.index("\n    }", helper_start)]
+        assert helper_body.index("telemetry.obc_battery_soc") < helper_body.index(
+            "telemetry.battery_soc"
+        )
+
     def test_js_has_polling_fallback(self):
         """JavaScript should have HTTP polling fallback."""
         js_path = os.path.join(DASHBOARD_BASE, "static", "js", "dashboard.js")

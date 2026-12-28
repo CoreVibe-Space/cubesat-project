@@ -210,6 +210,31 @@
         return ((value - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin;
     }
 
+    /**
+     * Resolve battery state of charge (%) for the dashboard.
+     * Prefer the real OBC measurement when the server provides one, then the
+     * simulated battery SoC, then a voltage-based estimate for a 1S LiPo cell.
+     */
+    function resolveBatteryPercent(telemetry) {
+        if (telemetry.obc_battery_soc !== undefined && telemetry.obc_battery_soc !== null) {
+            const obcSoc = Number(telemetry.obc_battery_soc);
+            if (Number.isFinite(obcSoc)) {
+                return clamp(obcSoc, 0, 100);
+            }
+        }
+        const batterySoc = Number(telemetry.battery_soc ?? 0);
+        if (Number.isFinite(batterySoc) && batterySoc > 0) {
+            return clamp(batterySoc, 0, 100);
+        }
+        const vbat = Number(
+            telemetry.vbat_voltage ?? (telemetry.battery_mv ? telemetry.battery_mv / 1000 : 0)
+        );
+        if (Number.isFinite(vbat) && vbat >= 3.0 && vbat <= 4.2) {
+            return clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100);
+        }
+        return 0;
+    }
+
     // ========================================
     // Chart Initialization
     // ========================================
@@ -419,12 +444,7 @@
 
         // Voltage & Battery
         const vbat = telemetry.vbat_voltage ?? 0;
-        const batterySoc = telemetry.battery_soc ?? 0;
-        const batteryPercent = batterySoc > 0
-            ? clamp(batterySoc, 0, 100)
-            : (vbat >= 3.0 && vbat <= 4.2
-                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
-                : 0);
+        const batteryPercent = resolveBatteryPercent(telemetry);
         addToHistory('voltage', vbat, timeStr);
         addToHistory('battery', batteryPercent, timeStr);
         state.charts.voltage.data.labels = [...state.history.timestamps];
@@ -925,14 +945,9 @@ function initWebSocket() {
         const solV = telemetry.solar_voltage_mv ? telemetry.solar_voltage_mv / 1000 : 0;
         const solP = telemetry.solar_power_mw ?? 0;
 
-        // Battery SoC: use Coulomb-counted value if available, else voltage inference
-        const batterySoc = telemetry.battery_soc ?? 0;
-        const batteryPercent = batterySoc > 0
-            ? clamp(batterySoc, 0, 100)
-            : (vbat >= 3.0 && vbat <= 4.2
-                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
-                : 0);
-        
+        // Battery SoC: prefer the real OBC charge, then simulated SoC, then voltage
+        const batteryPercent = resolveBatteryPercent(telemetry);
+
         elements.batteryFill.style.width = `${batteryPercent}%`;
         elements.batteryText.textContent = `${formatNumber(batteryPercent, 0)}%`;
         elements.batteryPercent.textContent = `${formatNumber(batteryPercent, 0)}%`;
@@ -1353,12 +1368,7 @@ function addLogEntry(telemetry, animate) {
     function checkAlerts(telemetry) {
         const temp = telemetry.obc_temp ?? telemetry.temperature ?? 0;
         const vbat = telemetry.vbat_voltage ?? 0;
-        const batterySoc = telemetry.battery_soc ?? 0;
-        const batteryPercent = batterySoc > 0
-            ? clamp(batterySoc, 0, 100)
-            : (vbat >= 3.0 && vbat <= 4.2
-                ? clamp(mapRange(vbat, 3.0, 4.2, 0, 100), 0, 100)
-                : 0);
+        const batteryPercent = resolveBatteryPercent(telemetry);
         
         // Temperature alerts
         const tempPanel = document.querySelector('.temp-panel');
