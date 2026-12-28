@@ -7,6 +7,7 @@ not only the simulated ``battery_soc``.
 
 import os
 import sys
+import threading
 from unittest.mock import MagicMock
 
 import pytest
@@ -31,13 +32,27 @@ def _broker_message(**overrides):
 
 @pytest.fixture
 def server():
-    from telemetrium_server import TelemetryServer
+    """In-memory TelemetryServer without broker connection or background threads."""
+    from telemetrium_server import TelemetryServer, TelemetryStore
 
-    srv = TelemetryServer()
-    srv._orbital_thread_running = False
-    srv._orbital_thread.join(timeout=1.0)
-    yield srv
-    srv._orbital_thread_running = False
+    srv = TelemetryServer.__new__(TelemetryServer)
+    srv._store = TelemetryStore()
+    srv._lock = threading.Lock()
+    srv._packets_received = 0
+    srv._packets_stored = 0
+    srv._last_orbital_state = {"latitude": 0.0, "longitude": 0.0, "altitude": 400.0}
+    srv._orbital_lock = threading.Lock()
+    srv._last_gps_response = {
+        "lat": 0.0,
+        "lon": 0.0,
+        "alt": 0.0,
+        "valid": 0,
+        "sats": 0,
+        "hdop": 0.0,
+        "timestamp": 0,
+    }
+    srv._gps_response_lock = threading.Lock()
+    return srv
 
 
 def test_broker_telemetry_keeps_real_obc_soc_alongside_simulated_soc(server):
