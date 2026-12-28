@@ -19,7 +19,7 @@ requirements, what evidence exists today, and what remains pending.
 | Unit | Isolated module tests | Root `tests/unit`, component `tests/` |
 | Integration | Cross-module flows and protocol boundaries | Root `tests/integration` |
 | Property-based | Invariants over generated inputs | Root `tests/property` |
-| System / HIL | Simulated end-to-end runs with broker and dashboard | `realtime_hil --mock --publish`, component suites |
+| System / HIL | Simulated end-to-end runs with broker and dashboard | `tests/system/` (automated simulated testbench), `realtime_hil --mock --publish`, component suites |
 | Hardware | Bench runs with Pico 2W, serial adapters and sensors | Manual, evidence pending |
 
 ## Requirements Traceability
@@ -46,11 +46,12 @@ Verified on 2026-12-27 with Python 3.12.16 in `.venv`:
 
 | Check | Result |
 |-------|--------|
-| Root suite `pytest tests/ --no-cov` | 639 passed, 10 skipped |
+| Root suite `pytest tests/ --no-cov` | 664 passed, 10 skipped (includes 14 simulated system testbench scenarios) |
+| System testbench `pytest tests/system --no-cov` | 14 passed |
 | `cubesat-sim` suite | 59 passed |
 | `simulation` suite | 19 passed |
 | `microservices` suite | 17 passed |
-| `mypy .` | clean (88 files) |
+| `mypy .` | clean |
 | `black --check` on changed Python files | clean |
 | `flake8 --select=E9,F63,F7,F82` on changed Python files | clean |
 | Secret scan (history) | 1 reviewed false positive in submodule clang-tidy config; no secrets found |
