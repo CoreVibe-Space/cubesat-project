@@ -104,8 +104,7 @@ def test_serial_link_stops_publishing_when_stale_and_resumes(broker_only_stack):
         first_timestamp = first["data"]["real"]["timestamp_ms"]
         second = client.wait_for(
             "telemetry",
-            lambda m: _is_hil_telemetry(m)
-            and m["data"]["real"]["timestamp_ms"] != first_timestamp,
+            lambda m: _is_hil_telemetry(m) and m["data"]["real"]["timestamp_ms"] != first_timestamp,
             timeout=5.0,
             description="fresh serial telemetry sample",
         )
