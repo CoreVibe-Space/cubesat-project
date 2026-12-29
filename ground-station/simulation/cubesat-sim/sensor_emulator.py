@@ -336,7 +336,7 @@ class SensorEmulator:
         # Temperature varies between ~-20°C (eclipse) and ~+40°C (Sun)
         base_temp = 20.0
         temp_amplitude = 30.0
-        temp = base_temp + temp_amplitude * np.cos(2 * np.pi * orbit_phase)
+        temp = float(base_temp + temp_amplitude * np.cos(2 * np.pi * orbit_phase))
 
         if self.add_noise:
             temp = SensorNoise.add_gaussian(temp, SensorNoise.TEMP_NOISE_C)
