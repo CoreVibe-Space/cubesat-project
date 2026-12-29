@@ -396,6 +396,15 @@ class SatelliteLinkBase:
 SL1_ARDUINO_BOOT_DELAY_S = 1.8
 SL1_BRIDGE_SETTLE_S = 0.3
 
+# Local help for Secure Link v1 mode: when SL1 is ready the OBC ignores legacy
+# text commands, and the CSP command registry has no HELP id. The GS answers
+# HELP itself so the dashboard command console still lists what it can send.
+SL1_HELP_TEXT = (
+    "[CMD] SL1 commands: STATUS | FAULTS | GPS | GPSSTATS | TELEMETRY_REQ | "
+    "ECHO <text> | MODE=<0-5|BOOT|SAFE|DETUMBLE|NOMINAL|DIAGNOSTIC|PAYLOAD> | "
+    "LOG [n] | DEPLOY | RESETGPS | REBOOT"
+)
+
 
 class GroundStationLink(SatelliteLinkBase):
     """
@@ -687,8 +696,16 @@ class GroundStationLink(SatelliteLinkBase):
     def _send_command_sl1(self, command) -> bool:
         if not self._ser or not self._ser.is_open or self._sl1_session is None:
             return False
+        if isinstance(command, str) and command.strip().upper() == "HELP":
+            self._responses.append(SL1_HELP_TEXT)
+            return True
         try:
             payload = self._encode_sl1_command(command)
+        except ValueError as exc:
+            self._responses.append(f"[CMD] SL1 error: {exc} (send HELP)")
+            print(f"[GS] SL1 send error: {exc}", file=sys.stderr)
+            return False
+        try:
             frame = self._sl1_session.encode_command_kiss(payload)
             self._ser.write(frame)
             label = command if isinstance(command, str) else f"raw[{len(payload)}]"

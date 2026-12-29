@@ -223,6 +223,29 @@ class TestGroundStationLinkSL1:
         assert link.send_command("NOT_A_COMMAND") is False
         assert link.send_command("") is False
 
+    def test_help_lists_sl1_commands_locally(self, tmp_path):
+        link, ser, _ = _make_link(tmp_path)
+        link.start()
+        ser.tx.clear()
+        assert link.send_command("HELP") is True
+        assert link.send_command("help") is True
+        assert bytes(ser.tx) == b""  # answered locally, nothing sent over the air
+        responses = link.get_responses()
+        assert len(responses) == 2
+        assert "STATUS" in responses[0]
+        assert "FAULTS" in responses[0]
+        assert "MODE=" in responses[0]
+
+    def test_unsupported_command_reports_error(self, tmp_path):
+        link, _ser, _ = _make_link(tmp_path)
+        link.start()
+        assert link.send_command("POWER_TEST") is False
+        responses = link.get_responses()
+        assert len(responses) == 1
+        assert "SL1 error" in responses[0]
+        assert "POWER_TEST" in responses[0]
+        assert "HELP" in responses[0]
+
     def test_captures_sl1_command_response(self, tmp_path):
         link, ser, _ = _make_link(tmp_path)
         link.start()
