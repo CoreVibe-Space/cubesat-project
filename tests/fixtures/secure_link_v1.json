@@ -1,0 +1,108 @@
+{
+  "spec": "SECURE_LINK_V1",
+  "version": 1,
+  "generated_with": "python cryptography ChaCha20Poly1305 + HKDF-SHA-256 (RFC 5869)",
+  "keys": {
+    "psk_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "hkdf_salt_ascii": "cubesat-secure-link-v1",
+    "hkdf_info_uplink_ascii": "secure-link-v1/uplink",
+    "hkdf_info_downlink_ascii": "secure-link-v1/downlink",
+    "key_up_hex": "8862076d55fcc6eaaf525e32bee48a2485ac22fcbb5ae4e600bb31fc74859aaf",
+    "key_down_hex": "a35e6ef59c243447d1ff2cef89723cbeb35bad2bcb6ac1dcfb4779581d087deb",
+    "key_id": 1
+  },
+  "vectors": [
+    {
+      "name": "telemetry_boot1_seq1",
+      "direction": "downlink",
+      "msg_type": 1,
+      "key_id": 1,
+      "flags": 0,
+      "boot_id": 1,
+      "seq": 1,
+      "csp": {
+        "src": 10,
+        "dst": 1,
+        "sport": 10,
+        "dport": 10
+      },
+      "header_hex": "01010100000000010000000000000001",
+      "nonce_hex": "000000010000000000000001",
+      "aad_hex": "010101000000000100000000000000010a010a0a",
+      "plaintext_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "ciphertext_hex": "957b361ee230b2feeafd01003d670e99d754e48535c6ad79b90124d6ef2be207975bb817ff89ae625847c220272c346f5bb9314db47a84ff06fdb9f24e87d090",
+      "tag_hex": "85bc7876a1df02fadd32db8596a12c44",
+      "authenticated_ciphertext_hex": "957b361ee230b2feeafd01003d670e99d754e48535c6ad79b90124d6ef2be207975bb817ff89ae625847c220272c346f5bb9314db47a84ff06fdb9f24e87d09085bc7876a1df02fadd32db8596a12c44",
+      "key_hex": "a35e6ef59c243447d1ff2cef89723cbeb35bad2bcb6ac1dcfb4779581d087deb"
+    },
+    {
+      "name": "command_set_mode",
+      "direction": "uplink",
+      "msg_type": 2,
+      "key_id": 1,
+      "flags": 0,
+      "boot_id": 1,
+      "seq": 1,
+      "csp": {
+        "src": 1,
+        "dst": 10,
+        "sport": 20,
+        "dport": 20
+      },
+      "header_hex": "01020100000000010000000000000001",
+      "nonce_hex": "000000010000000000000001",
+      "aad_hex": "01020100000000010000000000000001010a1414",
+      "plaintext_hex": "0303",
+      "ciphertext_hex": "872f",
+      "tag_hex": "431d27516655e80be5a34aa8e3cdcbdb",
+      "authenticated_ciphertext_hex": "872f431d27516655e80be5a34aa8e3cdcbdb",
+      "key_hex": "8862076d55fcc6eaaf525e32bee48a2485ac22fcbb5ae4e600bb31fc74859aaf"
+    },
+    {
+      "name": "command_response_ok",
+      "direction": "downlink",
+      "msg_type": 3,
+      "key_id": 1,
+      "flags": 0,
+      "boot_id": 1,
+      "seq": 2,
+      "csp": {
+        "src": 10,
+        "dst": 1,
+        "sport": 20,
+        "dport": 20
+      },
+      "header_hex": "01030100000000010000000000000002",
+      "nonce_hex": "000000010000000000000002",
+      "aad_hex": "010301000000000100000000000000020a011414",
+      "plaintext_hex": "0300",
+      "ciphertext_hex": "6086",
+      "tag_hex": "d3a1f6be6d92b1d4e35473473fa841e3",
+      "authenticated_ciphertext_hex": "6086d3a1f6be6d92b1d4e35473473fa841e3",
+      "key_hex": "a35e6ef59c243447d1ff2cef89723cbeb35bad2bcb6ac1dcfb4779581d087deb"
+    }
+  ],
+  "negative": [
+    {
+      "name": "tampered_tag",
+      "based_on": "command_set_mode",
+      "mutation": "XOR last tag byte with 0x01",
+      "nonce_hex": "000000010000000000000001",
+      "aad_hex": "01020100000000010000000000000001010a1414",
+      "authenticated_ciphertext_hex": "872f431d27516655e80be5a34aa8e3cdcbda",
+      "expect": "AEAD authentication failure (reject)"
+    },
+    {
+      "name": "replayed_command",
+      "based_on": "command_set_mode",
+      "mutation": "re-send identical authenticated packet",
+      "expect": "reject: boot_id/seq not greater than stored (boot_id=1, seq=1)"
+    },
+    {
+      "name": "wrong_direction_key",
+      "based_on": "command_set_mode",
+      "mutation": "decrypt uplink command vector with key_down",
+      "expect": "AEAD authentication failure (reject)"
+    }
+  ]
+}

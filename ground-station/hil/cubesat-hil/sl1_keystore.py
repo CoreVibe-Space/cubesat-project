@@ -181,7 +181,7 @@ def derive_sl1_keys(psk: bytes) -> tuple[bytes, bytes]:
     return key_up, key_down
 
 
-def _ensure_outside_repo(path: Path) -> None:
+def ensure_outside_repo(path: Path) -> None:
     """Refuse to store key material inside any git work tree."""
     resolved = path.expanduser().resolve()
     for parent in [resolved, *resolved.parents]:
@@ -376,7 +376,7 @@ class Keystore:
     def load(cls, path: str | os.PathLike[str]) -> Keystore:
         """Load a keystore JSON file from outside any git repository."""
         resolved = Path(path).expanduser().resolve()
-        _ensure_outside_repo(resolved)
+        ensure_outside_repo(resolved)
         try:
             with open(resolved, "r", encoding="utf-8") as fh:
                 raw = json.load(fh)
@@ -387,7 +387,7 @@ class Keystore:
     def save(self, path: str | os.PathLike[str]) -> None:
         """Atomically write the keystore JSON with mode 0600 outside git."""
         resolved = Path(path).expanduser().resolve()
-        _ensure_outside_repo(resolved)
+        ensure_outside_repo(resolved)
         resolved.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(self.to_dict(), indent=2) + "\n"
         fd, tmp_name = tempfile.mkstemp(
