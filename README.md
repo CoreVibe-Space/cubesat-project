@@ -91,6 +91,18 @@ cd ground-station/simulation/cubesat-sim
 .venv/bin/python start_hil.py --hil-mock
 ```
 
+Real hardware with Secure Link v1 (provisioned OBC + local keystore/state
+outside the repo, mode 0600):
+
+```bash
+# Arduino GS sketch in BRIDGE mode (launcher sends BRIDGE automatically):
+.venv/bin/python start_hil.py --port /dev/cu.usbserial-1120 \
+  --sl1-keystore ~/secure/gs_keystore.json \
+  --sl1-state ~/secure/gs_state.json
+
+# Direct USB-TTL adapter on the HC-12 (no Arduino sketch): add --sl1-direct
+```
+
 The dashboard is served at `http://localhost:5000/dashboard` by default
 (`--server-port` selects another port; if the port is busy — for example macOS
 AirPlay Receiver on 5000 — `start_hil.py` picks the next free port and prints

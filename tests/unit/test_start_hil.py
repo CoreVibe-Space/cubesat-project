@@ -290,3 +290,46 @@ class mock_process:
 
     def kill(self):
         pass
+
+
+class TestSL1LauncherArgs:
+    """Secure Link v1 passthrough to realtime_hil."""
+
+    def _hil_cmd(self, **kwargs):
+        commands = start_hil.get_commands("/dev/cu.usbserial-1120", **kwargs)
+        return [c for c in commands if c["name"] == "HIL"][0]["cmd"]
+
+    def test_default_has_no_sl1_flags(self):
+        cmd = self._hil_cmd()
+        assert "--sl1-keystore" not in cmd
+        assert "--sl1-state" not in cmd
+        assert "--sl1-direct" not in cmd
+
+    def test_sl1_flags_are_passed(self):
+        cmd = self._hil_cmd(
+            sl1_keystore="/Users/x/secure/ks.json",
+            sl1_state="/Users/x/secure/state.json",
+        )
+        assert "--sl1-keystore" in cmd
+        assert cmd[cmd.index("--sl1-keystore") + 1] == "/Users/x/secure/ks.json"
+        assert "--sl1-state" in cmd
+        assert cmd[cmd.index("--sl1-state") + 1] == "/Users/x/secure/state.json"
+        assert "--sl1-direct" not in cmd
+        assert "--publish" in cmd
+
+    def test_sl1_direct_flag(self):
+        cmd = self._hil_cmd(
+            sl1_keystore="/tmp/ks.json",
+            sl1_state="/tmp/state.json",
+            sl1_direct=True,
+        )
+        assert "--sl1-direct" in cmd
+
+    def test_sl1_ignored_in_mock_mode(self):
+        cmd = self._hil_cmd(
+            use_hil_mock=True,
+            sl1_keystore="/tmp/ks.json",
+            sl1_state="/tmp/state.json",
+        )
+        assert "--mock" in cmd
+        assert "--sl1-keystore" not in cmd

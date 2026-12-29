@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `start_hil.py` SL1 launcher flags: `--sl1-keystore`/`--sl1-state` (required
+  together, paths outside git) enable Secure Link v1 for the full
+  ground-station stack; `--sl1-direct` targets a direct HC-12 USB-TTL adapter
+  instead of the Arduino BRIDGE mode. README quick start updated.
 - GroundStationLink SL1 wiring fix: `start()` waits for the Arduino GS MCU
   boot (serial open resets it) and flushes stale banner bytes before sending
   `BRIDGE`; without the delay the command was lost and the sketch stayed in
