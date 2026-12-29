@@ -8,6 +8,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Ground-station Secure Link v1 over CSP/KISS (#32 in `LucasMed/cubesat-obc`):
+  `secure_link.py` implements pure-Python RFC 8439 ChaCha20-Poly1305, CSP v2
+  header + CRC-32C (libcsp-compatible, accepts header+payload and payload-only
+  CRCs), KISS framing/stream decoder, SL1 envelope build/decrypt with
+  HKDF-SHA-256 keys from `sl1_keystore`, persistent GS `boot_id` and per-key_id
+  downlink replay state (0600 JSON outside git, fail-closed on save errors),
+  command KISS encoder, and 64-byte telemetry payload decoding to dashboard
+  fields (`battery_mv`, `vbat_voltage`, `obc_battery_soc`, ...). Tests in
+  `tests/unit/test_sl1_secure_link.py` consume the pinned shared vector copy
+  `tests/fixtures/secure_link_v1.json` (49 tests with keystore suite).
 - SL1 provisioning keystore helper (`ground-station/hil/cubesat-hil/sl1_keystore.py`)
   for Security MVP v1 S1b (#94 in `LucasMed/cubesat-obc`): validates the shared
   provisioning bundle (`sat_id`, `protocol="sl1"`, `key_id`, 32-byte

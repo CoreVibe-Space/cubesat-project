@@ -13,6 +13,9 @@ UI, optionally opens a 3D visualizer, and can write a timestamped log file.
 - `protocol_hc12.py` — HC-12 JSON packet schema and CRC-8
 - `sl1_keystore.py` — SL1 provisioning bundle validation, HKDF key
   derivation, and local keystore import/export (up to 2 active `key_id`s)
+- `secure_link.py` — Secure Link v1 protocol over CSP/KISS (ChaCha20-Poly1305,
+  CSP v2 + CRC-32C, KISS framing/stream decoder, persistent GS state and
+  telemetry payload decoding)
 - `gps_hybrid.py` — `GpsHybrid` real/simulated GPS source (`CircularOrbit`)
 - `terminal_ui.py` — terminal rendering and input
 - `visualizer.py` — optional `--viz` visualizer (matplotlib recording /
