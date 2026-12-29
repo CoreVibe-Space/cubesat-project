@@ -11,6 +11,8 @@ UI, optionally opens a 3D visualizer, and can write a timestamped log file.
 - `protocol.py` — text/binary telemetry and command protocol
 - `protocol_binary.py` — binary framing (`0xEB` sync, CRC-16/CCITT)
 - `protocol_hc12.py` — HC-12 JSON packet schema and CRC-8
+- `sl1_keystore.py` — SL1 provisioning bundle validation, HKDF key
+  derivation, and local keystore import/export (up to 2 active `key_id`s)
 - `gps_hybrid.py` — `GpsHybrid` real/simulated GPS source (`CircularOrbit`)
 - `terminal_ui.py` — terminal rendering and input
 - `visualizer.py` — optional `--viz` visualizer (matplotlib recording /

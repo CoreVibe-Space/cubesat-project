@@ -8,6 +8,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- SL1 provisioning keystore helper (`ground-station/hil/cubesat-hil/sl1_keystore.py`)
+  for Security MVP v1 S1b (#94 in `LucasMed/cubesat-obc`): validates the shared
+  provisioning bundle (`sat_id`, `protocol="sl1"`, `key_id`, 32-byte
+  non-degenerate PSK), derives the directional SL1 keys with HKDF-SHA-256
+  (cross-checked against `secure_link_v1.json`), and imports/exports a local
+  keystore JSON (mode 0600, enforced outside any git work tree) supporting up
+  to 2 active `key_id`s with explicit primary for rotation. Unit tests in
+  `tests/unit/test_sl1_keystore.py`.
 - Bench hardware verification report (`docs/verification_report.md`) covering
   HW-01..HW-10, with the verification plan, SRS traceability and README links
   updated (HW-01..HW-07 and HW-10 pass; HW-08 partial; HW-09 planned).
