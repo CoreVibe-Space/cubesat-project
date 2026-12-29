@@ -62,8 +62,10 @@ def _check_sat_id(sat_id: Any) -> str:
 
 
 def _check_key_id(key_id: Any) -> int:
-    if isinstance(key_id, bool) or not isinstance(key_id, int) or not (
-        KEY_ID_MIN <= key_id <= KEY_ID_MAX
+    if (
+        isinstance(key_id, bool)
+        or not isinstance(key_id, int)
+        or not (KEY_ID_MIN <= key_id <= KEY_ID_MAX)
     ):
         raise BundleError("key_id must be an integer in 1..255")
     return key_id
@@ -184,9 +186,7 @@ def _ensure_outside_repo(path: Path) -> None:
     resolved = path.expanduser().resolve()
     for parent in [resolved, *resolved.parents]:
         if (parent / ".git").exists():
-            raise KeystoreError(
-                f"keystore path must be outside a git repository: {resolved}"
-            )
+            raise KeystoreError(f"keystore path must be outside a git repository: {resolved}")
 
 
 @dataclass(frozen=True)
@@ -355,9 +355,7 @@ class Keystore:
                 raise KeystoreError("keystore key entry must be an object")
             extra = set(item) - _KEY_ENTRY_FIELDS
             if extra:
-                raise KeystoreError(
-                    f"unknown keystore key field(s): {', '.join(sorted(extra))}"
-                )
+                raise KeystoreError(f"unknown keystore key field(s): {', '.join(sorted(extra))}")
             if "key_id" not in item or "psk_hex" not in item:
                 raise KeystoreError("keystore key entry requires key_id and psk_hex")
             entries.append(
