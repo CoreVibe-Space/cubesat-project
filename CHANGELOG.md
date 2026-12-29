@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- GroundStationLink SL1 wiring fix: `start()` waits for the Arduino GS MCU
+  boot (serial open resets it) and flushes stale banner bytes before sending
+  `BRIDGE`; without the delay the command was lost and the sketch stayed in
+  legacy mode.
 - GroundStationLink SL1 wiring in `realtime_hil.py` (#32/#34): optional
   `--sl1-keystore`/`--sl1-state` (outside git) enables Secure Link v1 over
   the HC-12 serial link. `start()` creates `SecureLinkSession` and sends the

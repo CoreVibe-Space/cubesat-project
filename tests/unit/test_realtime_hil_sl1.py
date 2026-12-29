@@ -24,6 +24,12 @@ import secure_link as sl
 import sl1_keystore as ks
 
 
+@pytest.fixture(autouse=True)
+def _no_arduino_delay(monkeypatch):
+    monkeypatch.setattr(realtime_hil, "SL1_ARDUINO_BOOT_DELAY_S", 0.0)
+    monkeypatch.setattr(realtime_hil, "SL1_BRIDGE_SETTLE_S", 0.0)
+
+
 class FakeSerial:
     def __init__(self) -> None:
         self.is_open = True

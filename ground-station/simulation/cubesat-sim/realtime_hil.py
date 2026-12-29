@@ -33,6 +33,12 @@ if os.path.isdir(_HIL_PATH) and _HIL_PATH not in sys.path:
     sys.path.insert(0, _HIL_PATH)
 from gps_hybrid import GpsHybrid
 from protocol_hc12 import lipo_1s_soc_percent
+from secure_link import (
+    MSG_RESPONSE,
+    MSG_TELEMETRY,
+    SecureLinkSession,
+    decode_telemetry_payload,
+)
 
 
 class FusionMode(Enum):
@@ -386,6 +392,11 @@ class SatelliteLinkBase:
         return False
 
 
+# Timings for the GS Arduino MCU handshake (opening the serial port resets it).
+SL1_ARDUINO_BOOT_DELAY_S = 1.8
+SL1_BRIDGE_SETTLE_S = 0.3
+
+
 class GroundStationLink(SatelliteLinkBase):
     """
     Communication handler for Ground Station text format.
@@ -417,7 +428,7 @@ class GroundStationLink(SatelliteLinkBase):
         self._sl1_keystore = sl1_keystore
         self._sl1_state = sl1_state
         self._sl1_bridge = sl1_bridge
-        self._sl1_session = None
+        self._sl1_session: Optional[SecureLinkSession] = None
         self._sl1_error: Optional[str] = None
 
     def _sl1_configured(self) -> bool:
@@ -534,9 +545,11 @@ class GroundStationLink(SatelliteLinkBase):
             return
         import time as _time
 
-        from secure_link import SecureLinkSession
         from sl1_keystore import Keystore
 
+        if not self._sl1_keystore or not self._sl1_state:
+            self._sl1_error = "SL1 keystore/state paths are not configured"
+            return
         try:
             keystore = Keystore.load(self._sl1_keystore)
             session = SecureLinkSession(keystore, self._sl1_state)
@@ -548,9 +561,18 @@ class GroundStationLink(SatelliteLinkBase):
         self._sl1_session = session
 
         if self._sl1_bridge:
+            # Opening the serial port resets the Arduino Nano; wait for the
+            # sketch to boot before sending BRIDGE, otherwise the command is
+            # lost and the sketch stays in legacy text mode.
+            _time.sleep(SL1_ARDUINO_BOOT_DELAY_S)
+            try:
+                while self._ser.in_waiting:
+                    self._ser.read(self._ser.in_waiting)
+            except Exception:
+                pass
             # Arduino sketch BRIDGE mode: raw Serial <-> HC-12 passthrough.
             self._ser.write(b"BRIDGE\r\n")
-            _time.sleep(0.3)
+            _time.sleep(SL1_BRIDGE_SETTLE_S)
             try:
                 while self._ser.in_waiting:
                     self._ser.read(self._ser.in_waiting)
@@ -1036,8 +1058,6 @@ class GroundStationLink(SatelliteLinkBase):
         return None
 
     def _sl1_telemetry_to_realtime(self, payload: bytes) -> Optional[RealtimeData]:
-        from secure_link import decode_telemetry_payload
-
         try:
             fields = decode_telemetry_payload(payload)
         except Exception as exc:
@@ -1090,8 +1110,6 @@ class GroundStationLink(SatelliteLinkBase):
             return None
         if self._sl1_session is None:
             return None
-
-        from secure_link import MSG_RESPONSE, MSG_TELEMETRY
 
         updated = False
         try:
