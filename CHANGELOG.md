@@ -8,6 +8,24 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `start_hil.py` SL1 launcher flags: `--sl1-keystore`/`--sl1-state` (required
+  together, paths outside git) enable Secure Link v1 for the full
+  ground-station stack; `--sl1-direct` targets a direct HC-12 USB-TTL adapter
+  instead of the Arduino BRIDGE mode. README quick start updated.
+- GroundStationLink SL1 wiring fix: `start()` waits for the Arduino GS MCU
+  boot (serial open resets it) and flushes stale banner bytes before sending
+  `BRIDGE`; without the delay the command was lost and the sketch stayed in
+  legacy mode.
+- GroundStationLink SL1 wiring in `realtime_hil.py` (#32/#34): optional
+  `--sl1-keystore`/`--sl1-state` (outside git) enables Secure Link v1 over
+  the HC-12 serial link. `start()` creates `SecureLinkSession` and sends the
+  GS MCU `BRIDGE` command (`--sl1-direct` skips it for a direct USB-TTL
+  HC-12 adapter); `send_command()` maps HIL commands (STATUS, MODE, ECHO,
+  LOG, REBOOT, GPSS.../raw bytes) to SL1 command packets; `get_latest()`
+  feeds raw serial bytes to the KISS/SL1 session and maps decoded telemetry
+  into `RealtimeData` (battery_mv, obc_battery_soc, ...); SL1 command
+  responses are surfaced as `[CMD] SL1_RESPONSE <hex>`; invalid keys fail
+  closed with no legacy fallback. Tests `tests/unit/test_realtime_hil_sl1.py`.
 - Ground-station Secure Link v1 over CSP/KISS (#32 in `LucasMed/cubesat-obc`):
   `secure_link.py` implements pure-Python RFC 8439 ChaCha20-Poly1305, CSP v2
   header + CRC-32C (libcsp-compatible, accepts header+payload and payload-only

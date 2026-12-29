@@ -56,6 +56,9 @@ def get_commands(
     use_viewer3d_port=DEFAULT_VIEWER3D_PORT,
     use_hil_mock=False,
     use_server_port=DEFAULT_SERVER_PORT,
+    sl1_keystore=None,
+    sl1_state=None,
+    sl1_direct=False,
 ):
     commands = [
         {
@@ -117,17 +120,22 @@ def get_commands(
             }
         )
     else:
+        hil_cmd = [
+            sys.executable,
+            "ground-station/simulation/cubesat-sim/realtime_hil.py",
+            "--gs",
+            "--port",
+            port,
+            "--publish",
+        ]
+        if sl1_keystore and sl1_state:
+            hil_cmd += ["--sl1-keystore", sl1_keystore, "--sl1-state", sl1_state]
+            if sl1_direct:
+                hil_cmd.append("--sl1-direct")
         commands.append(
             {
                 "name": "HIL",
-                "cmd": [
-                    sys.executable,
-                    "ground-station/simulation/cubesat-sim/realtime_hil.py",
-                    "--gs",
-                    "--port",
-                    port,
-                    "--publish",
-                ],
+                "cmd": hil_cmd,
                 "wait": 1,
             }
         )
@@ -237,7 +245,24 @@ def main():
         default=DEFAULT_LOG_DIR,
         help=f"Directory for per-service log files (default: {DEFAULT_LOG_DIR})",
     )
+    parser.add_argument(
+        "--sl1-keystore",
+        default=None,
+        help="SL1 local keystore path (outside git); enables Secure Link v1 with --sl1-state",
+    )
+    parser.add_argument(
+        "--sl1-state",
+        default=None,
+        help="SL1 persistent state path (outside git); required with --sl1-keystore",
+    )
+    parser.add_argument(
+        "--sl1-direct",
+        action="store_true",
+        help="Serial port is a direct HC-12 adapter (do not send ARDUINO BRIDGE command)",
+    )
     args = parser.parse_args()
+    if bool(args.sl1_keystore) != bool(args.sl1_state):
+        parser.error("--sl1-keystore and --sl1-state must be used together")
 
     log_dir = args.log_dir
     ensure_log_dir(log_dir)
@@ -254,6 +279,9 @@ def main():
         use_viewer3d_port=viewer3d_port,
         use_hil_mock=args.hil_mock,
         use_server_port=server_port,
+        sl1_keystore=args.sl1_keystore,
+        sl1_state=args.sl1_state,
+        sl1_direct=args.sl1_direct,
     )
     print(f"   📁 Logs: {os.path.abspath(log_dir)}")
     if server_port != args.server_port:
@@ -264,6 +292,9 @@ def main():
         print(f"   🌐 Viewer3D: ACTIVE (subscribe to broker) on port {viewer3d_port}")
     if args.hil_mock:
         print("   🧪 HIL: MOCK mode (no serial port required)")
+    elif args.sl1_keystore:
+        mode = "direct HC-12" if args.sl1_direct else "Arduino BRIDGE"
+        print(f"   🔐 HIL: Secure Link v1 (SL1) over {mode}")
     print("=" * 50 + "\033[0m")
 
     for entry in commands:

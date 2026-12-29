@@ -33,6 +33,12 @@ if os.path.isdir(_HIL_PATH) and _HIL_PATH not in sys.path:
     sys.path.insert(0, _HIL_PATH)
 from gps_hybrid import GpsHybrid
 from protocol_hc12 import lipo_1s_soc_percent
+from secure_link import (
+    MSG_RESPONSE,
+    MSG_TELEMETRY,
+    SecureLinkSession,
+    decode_telemetry_payload,
+)
 
 
 class FusionMode(Enum):
@@ -386,6 +392,11 @@ class SatelliteLinkBase:
         return False
 
 
+# Timings for the GS Arduino MCU handshake (opening the serial port resets it).
+SL1_ARDUINO_BOOT_DELAY_S = 1.8
+SL1_BRIDGE_SETTLE_S = 0.3
+
+
 class GroundStationLink(SatelliteLinkBase):
     """
     Communication handler for Ground Station text format.
@@ -395,7 +406,14 @@ class GroundStationLink(SatelliteLinkBase):
     STALE_TIMEOUT_S = 5.0
     RECONNECT_INTERVAL_S = 5.0
 
-    def __init__(self, port: str, baudrate: int = 9600):
+    def __init__(
+        self,
+        port: str,
+        baudrate: int = 9600,
+        sl1_keystore: Optional[str] = None,
+        sl1_state: Optional[str] = None,
+        sl1_bridge: bool = True,
+    ):
         self.port = port
         self.baudrate = baudrate
         self._ser: Optional[serial.Serial] = None
@@ -407,6 +425,14 @@ class GroundStationLink(SatelliteLinkBase):
         self._stale_reported = False
         self._needs_reopen = False
         self._port_identity: Optional[int] = None
+        self._sl1_keystore = sl1_keystore
+        self._sl1_state = sl1_state
+        self._sl1_bridge = sl1_bridge
+        self._sl1_session: Optional[SecureLinkSession] = None
+        self._sl1_error: Optional[str] = None
+
+    def _sl1_configured(self) -> bool:
+        return bool(self._sl1_keystore and self._sl1_state)
 
     def connect(self) -> bool:
         try:
@@ -506,6 +532,58 @@ class GroundStationLink(SatelliteLinkBase):
                 self._needs_reopen = False
 
     def start(self):
+        """Initialize the link: SL1 session (or legacy GS MCU JSON format)."""
+        if self._sl1_configured():
+            self._init_sl1()
+            return
+        self._start_legacy()
+
+    def _init_sl1(self) -> None:
+        if not self._ser or not self._ser.is_open:
+            if self._sl1_error is None:
+                self._sl1_error = "serial port not open"
+            return
+        import time as _time
+
+        from sl1_keystore import Keystore
+
+        if not self._sl1_keystore or not self._sl1_state:
+            self._sl1_error = "SL1 keystore/state paths are not configured"
+            return
+        try:
+            keystore = Keystore.load(self._sl1_keystore)
+            session = SecureLinkSession(keystore, self._sl1_state)
+        except Exception as exc:  # fail closed: no legacy fallback
+            self._sl1_session = None
+            self._sl1_error = str(exc)
+            print(f"[GS] SL1 init failed (fail closed): {exc}", file=sys.stderr)
+            return
+        self._sl1_session = session
+
+        if self._sl1_bridge:
+            # Opening the serial port resets the Arduino Nano; wait for the
+            # sketch to boot before sending BRIDGE, otherwise the command is
+            # lost and the sketch stays in legacy text mode.
+            _time.sleep(SL1_ARDUINO_BOOT_DELAY_S)
+            try:
+                while self._ser.in_waiting:
+                    self._ser.read(self._ser.in_waiting)
+            except Exception:
+                pass
+            # Arduino sketch BRIDGE mode: raw Serial <-> HC-12 passthrough.
+            self._ser.write(b"BRIDGE\r\n")
+            _time.sleep(SL1_BRIDGE_SETTLE_S)
+            try:
+                while self._ser.in_waiting:
+                    self._ser.read(self._ser.in_waiting)
+            except Exception:
+                pass
+
+        print(
+            f"[GS] SL1 session ready (sat={keystore.sat_id}, " f"tx_boot_id={session.tx_boot_id})"
+        )
+
+    def _start_legacy(self):
         """Initialize the GS MCU: wait for boot, then set JSON telemetry format.
 
         The GS MCU (Arduino + HC-12) boots and prints a help menu, then
@@ -548,8 +626,82 @@ class GroundStationLink(SatelliteLinkBase):
 
         print("[GS] Init complete (TLMFMT=JSON)")
 
+    @staticmethod
+    def _encode_sl1_command(command) -> bytes:
+        """Translate a HIL command string (or raw bytes) to an SL1 command payload."""
+        if isinstance(command, (bytes, bytearray)):
+            payload = bytes(command)
+            if not (1 <= len(payload) <= 224):
+                raise ValueError("raw command payload must be 1..224 bytes")
+            return payload
+        text = str(command).strip()
+        if not text:
+            raise ValueError("empty command")
+        upper = text.upper()
+        if upper == "STATUS":
+            return bytes([6])
+        if upper == "FAULTS":
+            return bytes([7])
+        if upper in ("GPS", "GPSSTATS"):
+            return bytes([5])
+        if upper in ("TELEMETRY", "TELEMETRY_REQ"):
+            return bytes([8])
+        if upper == "REBOOT":
+            return bytes([2])
+        if upper == "DEPLOY":
+            return bytes([13])
+        if upper == "RESETGPS":
+            return bytes([11])
+        if upper.startswith("ECHO"):
+            rest = text[4:].lstrip()
+            return bytes([1]) + rest.encode("ascii", errors="ignore")
+        if upper.startswith("MODE=") or upper.startswith("MODE "):
+            value = text[5:].strip().upper()
+            modes = {
+                "BOOT": 0,
+                "SAFE": 1,
+                "DETUMBLE": 2,
+                "NOMINAL": 3,
+                "DIAGNOSTIC": 4,
+                "DIAG": 4,
+                "PAYLOAD": 5,
+            }
+            if value in modes:
+                mode = modes[value]
+            else:
+                try:
+                    mode = int(value)
+                except ValueError as exc:
+                    raise ValueError(f"invalid MODE value: {value}") from exc
+            if not (0 <= mode <= 5):
+                raise ValueError(f"MODE out of range: {mode}")
+            return bytes([3, mode])
+        if upper.startswith("LOG"):
+            parts = text.split()
+            count = int(parts[1]) if len(parts) > 1 else 8
+            if not (0 <= count <= 255):
+                raise ValueError("LOG count out of range")
+            return bytes([9, count])
+        raise ValueError(f"unsupported SL1 command: {text}")
+
+    def _send_command_sl1(self, command) -> bool:
+        if not self._ser or not self._ser.is_open or self._sl1_session is None:
+            return False
+        try:
+            payload = self._encode_sl1_command(command)
+            frame = self._sl1_session.encode_command_kiss(payload)
+            self._ser.write(frame)
+            label = command if isinstance(command, str) else f"raw[{len(payload)}]"
+            print(f"[GS] SL1 command sent: {label}")
+            return True
+        except Exception as exc:
+            print(f"[GS] SL1 send error: {exc}", file=sys.stderr)
+            return False
+
     def send_command(self, command: str) -> bool:
         """Send command to Ground Station serial port."""
+        if self._sl1_configured():
+            return self._send_command_sl1(command)
         if self._ser and self._ser.is_open:
             try:
                 # Add newline as expected by OBC
@@ -905,6 +1057,97 @@ class GroundStationLink(SatelliteLinkBase):
             traceback.print_exc()
         return None
 
+    def _sl1_telemetry_to_realtime(self, payload: bytes) -> Optional[RealtimeData]:
+        try:
+            fields = decode_telemetry_payload(payload)
+        except Exception as exc:
+            print(f"[GS] SL1 telemetry decode failed: {exc}", file=sys.stderr)
+            return None
+        data = RealtimeData()
+        data.timestamp_ms = int(fields["timestamp"])
+        data.attitude_rad = np.array(
+            [
+                float(fields["attitude_roll"]),
+                float(fields["attitude_pitch"]),
+                float(fields["attitude_yaw"]),
+            ]
+        )
+        data.rates_rad_s = np.zeros(3)
+        data.temp = float(fields["temperature"])
+        data.humidity = float(fields["humidity"])
+        data.lux = float(fields["lux"])
+        data.gps_lat = float(fields["gps_lat"])
+        data.gps_lon = float(fields["gps_lon"])
+        data.gps_alt = float(fields["gps_alt"])
+        data.gps_valid = bool(fields["gps_valid"])
+        data.gps_satellites = int(fields["satellites"])
+        data.flags = int(fields["flags"])
+        data.imu_valid = bool(data.flags & 0x01)
+        data.temp_valid = bool(data.flags & 0x02)
+        data.energy_state = (data.flags >> 5) & 0x07
+        data.mode = int(fields["mode"])
+        data.voltage = int(fields["voltage"])
+        data.current = int(fields["current"])
+        data.power = int(fields["power"])
+        data.battery_mv = int(fields["battery_mv"])
+        data.solar_voltage_mv = int(fields["solar_voltage_mv"])
+        data.solar_current = int(fields["solar_current_ma"])
+        data.solar_power_mw = int(fields["solar_power_mw"])
+        data.sun_x = float(fields["sun_sensor_x"])
+        data.sun_y = float(fields["sun_sensor_y"])
+        soc = lipo_1s_soc_percent(data.battery_mv)
+        if soc is not None:
+            data.battery_soc = soc / 100.0
+            data.obc_battery_soc = data.battery_soc
+        data.received = True
+        return data
+
+    def _get_latest_sl1(self) -> Optional[RealtimeData]:
+        if not self._ser or not self._ser.is_open:
+            now = time.monotonic()
+            if self._last_rx_time is not None and now - self._last_rx_time > self.STALE_TIMEOUT_S:
+                self._report_stale_and_maybe_reconnect(now)
+            return None
+        if self._sl1_session is None:
+            return None
+
+        updated = False
+        try:
+            while self._ser.in_waiting:
+                data = self._ser.read(self._ser.in_waiting)
+                if not data:
+                    break
+                for msg in self._sl1_session.feed_bytes(data):
+                    if msg.msg_type == MSG_TELEMETRY:
+                        parsed = self._sl1_telemetry_to_realtime(msg.plaintext)
+                        if parsed is not None:
+                            self._latest_data = parsed
+                            updated = True
+                    elif msg.msg_type == MSG_RESPONSE:
+                        self._responses.append(f"[CMD] SL1_RESPONSE {msg.plaintext.hex()}")
+                        if len(self._responses) > 200:
+                            self._responses = self._responses[-200:]
+        except Exception:
+            self._needs_reopen = True
+            now = time.monotonic()
+            if self._last_rx_time is not None and now - self._last_rx_time > self.STALE_TIMEOUT_S:
+                self._report_stale_and_maybe_reconnect(now)
+            return None
+
+        if updated:
+            self._last_rx_time = time.monotonic()
+            self._stale_reported = False
+        if not self._latest_data.received:
+            return None
+        now = time.monotonic()
+        if self._last_rx_time is None:
+            self._last_rx_time = now
+            return self._latest_data
+        if now - self._last_rx_time <= self.STALE_TIMEOUT_S:
+            return self._latest_data
+        self._report_stale_and_maybe_reconnect(now)
+        return None
+
     def get_latest(self) -> Optional[RealtimeData]:
         """Read and parse available data from serial port.
 
@@ -913,6 +1156,8 @@ class GroundStationLink(SatelliteLinkBase):
         format switch are ignored to avoid interleaving old default
         telemetry with live real data.
         """
+        if self._sl1_configured():
+            return self._get_latest_sl1()
         if not self._ser or not self._ser.is_open:
             now = time.monotonic()
             if self._last_rx_time is not None and now - self._last_rx_time > self.STALE_TIMEOUT_S:
@@ -1099,6 +1344,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=3.0,
         help="Seconds to wait for initial satellite data (default: 3.0)",
     )
+    parser.add_argument(
+        "--sl1-keystore",
+        type=str,
+        default=None,
+        help="SL1 local keystore path (outside git); enables Secure Link v1 mode",
+    )
+    parser.add_argument(
+        "--sl1-state",
+        type=str,
+        default=None,
+        help="SL1 persistent state path (outside git); required with --sl1-keystore",
+    )
+    parser.add_argument(
+        "--sl1-direct",
+        action="store_true",
+        help="Serial port is a direct HC-12 adapter; do not send the GS MCU BRIDGE command",
+    )
     return parser
 
 
@@ -1124,8 +1386,20 @@ def main():
         print("[RT-HIL] Using mock satellite data")
         sat_link = MockSatelliteLink()
     elif args.gs:
-        print("[RT-HIL] Using Ground Station format")
-        sat_link = GroundStationLink(port=args.port, baudrate=9600)
+        if bool(args.sl1_keystore) != bool(args.sl1_state):
+            parser.error("--sl1-keystore and --sl1-state must be used together")
+        if args.sl1_keystore:
+            print("[RT-HIL] Using Ground Station format with Secure Link v1 (SL1)")
+            sat_link = GroundStationLink(
+                port=args.port,
+                baudrate=9600,
+                sl1_keystore=args.sl1_keystore,
+                sl1_state=args.sl1_state,
+                sl1_bridge=not args.sl1_direct,
+            )
+        else:
+            print("[RT-HIL] Using Ground Station format")
+            sat_link = GroundStationLink(port=args.port, baudrate=9600)
         if not sat_link.connect():
             print(f"ERROR: Could not connect to {args.port}")
             return

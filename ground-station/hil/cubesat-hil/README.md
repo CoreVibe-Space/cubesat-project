@@ -109,3 +109,18 @@ From the repository root:
   terminal still runs without it.
 - **Serial fallback**: if the Pico disconnects during startup, the terminal
   enters simulation mode and reports it in the log.
+
+
+## Secure Link v1 over HC-12 (bench HIL)
+
+1. Provision the OBC with the bundle (`LucasMed/cubesat-obc/scripts/provision.py`).
+2. Import the same bundle into a GS keystore outside the repo
+   (`sl1_keystore.py`) and choose a state file path outside the repo.
+3. Put the Arduino GS sketch into raw passthrough mode by sending `BRIDGE`
+   over USB serial (reset/power-cycle to exit), or connect the HC-12 directly
+   with a 3.3 V USB-TTL adapter (`--sl1-direct`).
+4. Run:
+   `python ground-station/simulation/cubesat-sim/realtime_hil.py --gs --port <serial> --sl1-keystore <ks.json> --sl1-state <state.json>`
+   (add `--sl1-direct` for direct HC-12). `send_command()` accepts HIL command
+   names or raw command packet bytes; decoded telemetry feeds the dashboard
+   fields (`battery_mv`, `vbat_voltage`, `obc_battery_soc`, ...).
