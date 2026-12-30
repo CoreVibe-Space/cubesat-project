@@ -37,6 +37,40 @@ from pico_comm import PicoComm, ConnectionState
 from protocol_binary import BinaryPacket, PacketType, CommandId, FlightMode, SYNC_BYTE
 
 
+@pytest.fixture(autouse=True)
+def _disconnect_connected_comms(monkeypatch):
+    """Disconnect every PicoComm a test connected against its mocked serial.
+
+    Without this the daemon _read_loop thread outlives the test and keeps
+    reading from the MagicMock serial for the rest of the pytest session,
+    where ``self._buffer += data`` grows an unbounded chain of child mocks
+    and eats memory for every later test.
+    """
+    connected = []
+    real_connect = PicoComm.connect
+
+    def tracking_connect(self):
+        connected.append(self)
+        return real_connect(self)
+
+    monkeypatch.setattr(PicoComm, "connect", tracking_connect)
+    yield
+    for comm in connected:
+        # _reconnect_loop sleeps 2 s between attempts, so a single join can
+        # time out before the thread notices the event; retry until it exits.
+        for _ in range(3):
+            comm.disconnect()
+            alive = [
+                t
+                for t in (comm._reconnect_thread, comm._read_thread)
+                if t is not None and t.is_alive()
+            ]
+            if not alive:
+                break
+            for thread in alive:
+                thread.join(timeout=2.5)
+
+
 class TestConnectionState:
     """Test ConnectionState constants."""
 
@@ -707,6 +741,25 @@ class TestEdgeCases:
         result = comm.send_command(b"")
 
         assert result is False
+
+
+def _pico_loop_threads():
+    """PicoComm worker threads that are still alive in this process."""
+    alive = []
+    for thread in threading.enumerate():
+        target = getattr(thread, "_target", None)
+        if thread is threading.main_thread() or target is None:
+            continue
+        if getattr(target, "__name__", "") in ("_read_loop", "_reconnect_loop"):
+            alive.append(thread)
+    return alive
+
+
+class TestThreadCleanup:
+    """PicoComm threads must not outlive the tests that started them."""
+
+    def test_previous_tests_leave_no_pico_threads(self):
+        assert _pico_loop_threads() == []
 
 
 if __name__ == "__main__":
