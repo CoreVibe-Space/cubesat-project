@@ -688,8 +688,8 @@ class GroundStationLink(SatelliteLinkBase):
         if upper.startswith("LOG"):
             parts = text.split()
             count = int(parts[1]) if len(parts) > 1 else 8
-            if not (0 <= count <= 255):
-                raise ValueError("LOG count out of range")
+            if not (1 <= count <= 16):
+                raise ValueError("LOG count out of range (1..16)")
             return bytes([9, count])
         raise ValueError(f"unsupported SL1 command: {text}")
 
@@ -697,12 +697,12 @@ class GroundStationLink(SatelliteLinkBase):
         if not self._ser or not self._ser.is_open or self._sl1_session is None:
             return False
         if isinstance(command, str) and command.strip().upper() == "HELP":
-            self._responses.append(SL1_HELP_TEXT)
+            self._append_response(SL1_HELP_TEXT)
             return True
         try:
             payload = self._encode_sl1_command(command)
         except ValueError as exc:
-            self._responses.append(f"[CMD] SL1 error: {exc} (send HELP)")
+            self._append_response(f"[CMD] SL1 error: {exc} (send HELP)")
             print(f"[GS] SL1 send error: {exc}", file=sys.stderr)
             return False
         try:
@@ -1141,9 +1141,7 @@ class GroundStationLink(SatelliteLinkBase):
                             self._latest_data = parsed
                             updated = True
                     elif msg.msg_type == MSG_RESPONSE:
-                        self._responses.append(f"[CMD] SL1_RESPONSE {msg.plaintext.hex()}")
-                        if len(self._responses) > 200:
-                            self._responses = self._responses[-200:]
+                        self._append_response(f"[CMD] SL1_RESPONSE {msg.plaintext.hex()}")
         except Exception:
             self._needs_reopen = True
             now = time.monotonic()
@@ -1218,9 +1216,7 @@ class GroundStationLink(SatelliteLinkBase):
                 elif line.lstrip().startswith("[CMD]"):
                     # Capture command responses only; firmware boot menus and
                     # diagnostic lines (e.g. [CRC FAIL]) are not command replies.
-                    self._responses.append(line.lstrip())
-                    if len(self._responses) > 200:
-                        self._responses = self._responses[-200:]
+                    self._append_response(line.lstrip())
         except Exception:
             self._needs_reopen = True
             now = time.monotonic()
@@ -1247,6 +1243,12 @@ class GroundStationLink(SatelliteLinkBase):
         # republish cached telemetry as if it were live.
         self._report_stale_and_maybe_reconnect(now)
         return None
+
+    def _append_response(self, text: str) -> None:
+        """Record one command response, keeping the newest 200."""
+        self._responses.append(text)
+        if len(self._responses) > 200:
+            self._responses = self._responses[-200:]
 
     def get_responses(self) -> list[str]:
         """Get and clear captured responses."""

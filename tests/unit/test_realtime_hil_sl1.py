@@ -246,6 +246,24 @@ class TestGroundStationLinkSL1:
         assert "POWER_TEST" in responses[0]
         assert "HELP" in responses[0]
 
+    def test_log_count_out_of_range_rejected(self, tmp_path):
+        link, _ser, _ = _make_link(tmp_path)
+        link.start()
+        assert link._encode_sl1_command("LOG") == bytes([9, 8])
+        assert link._encode_sl1_command("LOG 1") == bytes([9, 1])
+        assert link._encode_sl1_command("LOG 16") == bytes([9, 16])
+        with pytest.raises(ValueError):
+            link._encode_sl1_command("LOG 0")
+        with pytest.raises(ValueError):
+            link._encode_sl1_command("LOG 17")
+
+    def test_help_responses_capped_at_200(self, tmp_path):
+        link, _ser, _ = _make_link(tmp_path)
+        link.start()
+        for _ in range(205):
+            link.send_command("HELP")
+        assert len(link.get_responses()) == 200
+
     def test_captures_sl1_command_response(self, tmp_path):
         link, ser, _ = _make_link(tmp_path)
         link.start()

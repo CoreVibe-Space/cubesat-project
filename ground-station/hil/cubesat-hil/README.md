@@ -139,7 +139,7 @@ text names:
 | `GPS` / `GPSSTATS` | 5 | GPS fix + stats |
 | `TELEMETRY_REQ` / `TELEMETRY` | 8 | request immediate telemetry |
 | `ECHO <text>` | 1 | echo payload |
-| `MODE=<0-5|NAME>` | 3 | BOOT/SAFE/DETUMBLE/NOMINAL/DIAGNOSTIC/PAYLOAD |
+| `MODE=<0-5\|NAME>` | 3 | BOOT/SAFE/DETUMBLE/NOMINAL/DIAGNOSTIC/PAYLOAD |
 | `LOG [n]` | 9 | 1..16 (default 8) |
 | `DEPLOY` | 13 | deploy sequence |
 | `RESETGPS` | 11 | reset GPS stats |
