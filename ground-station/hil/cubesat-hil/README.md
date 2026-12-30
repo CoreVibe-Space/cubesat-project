@@ -124,3 +124,29 @@ From the repository root:
    (add `--sl1-direct` for direct HC-12). `send_command()` accepts HIL command
    names or raw command packet bytes; decoded telemetry feeds the dashboard
    fields (`battery_mv`, `vbat_voltage`, `obc_battery_soc`, ...).
+
+### SL1 command set (dashboard / `send_command`)
+
+When SL1 is ready the OBC ignores legacy text commands (`HELP`, `POWER_TEST`,
+`SETTIME`, `TLMFMT=JSON`, ...); commands are CSP binary ids (`CMD_*` in the
+OBC `include/command_task.h`) inside encrypted envelopes. The GS maps these
+text names:
+
+| Text command | CSP id | Notes |
+| --- | --- | --- |
+| `STATUS` | 6 | system status |
+| `FAULTS` | 7 | highest fault level |
+| `GPS` / `GPSSTATS` | 5 | GPS fix + stats |
+| `TELEMETRY_REQ` / `TELEMETRY` | 8 | request immediate telemetry |
+| `ECHO <text>` | 1 | echo payload |
+| `MODE=<0-5\|NAME>` | 3 | BOOT/SAFE/DETUMBLE/NOMINAL/DIAGNOSTIC/PAYLOAD |
+| `LOG [n]` | 9 | 1..16 (default 8) |
+| `DEPLOY` | 13 | deploy sequence |
+| `RESETGPS` | 11 | reset GPS stats |
+| `REBOOT` | 2 | reboot OBC |
+
+`HELP` is answered locally by the GS (lists the table); unsupported text
+commands return `[CMD] SL1 error: ... (send HELP)`. Other CSP commands
+(`PAYLOAD_CAPTURE` 4, `SENSOR_RESET` 10, `TELEMETRY_DUMP` 12, `FW_*` 20..25)
+require raw packet bytes via `send_command(bytes([id, ...]))`. Responses
+surface as `[CMD] SL1_RESPONSE <hex>`.

@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Secure Link v1 command console: `GroundStationLink` answers `HELP` locally
+  (the OBC has no legacy text HELP when SL1 is ready; commands are CSP binary
+  ids) and reports unsupported legacy text commands back to the dashboard as
+  `[CMD] SL1 error: ... (send HELP)` instead of failing silently.
 - `start_hil.py` SL1 launcher flags: `--sl1-keystore`/`--sl1-state` (required
   together, paths outside git) enable Secure Link v1 for the full
   ground-station stack; `--sl1-direct` targets a direct HC-12 USB-TTL adapter
