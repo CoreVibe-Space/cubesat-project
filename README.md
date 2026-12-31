@@ -155,6 +155,7 @@ See [docs/testing.md](docs/testing.md) for test layout and
 - [Testing strategy](docs/testing.md)
 - [Verification and validation plan](docs/verification_plan.md)
 - [Hardware verification report](docs/verification_report.md)
+- [Reaction wheel bench wiring (3× L298N + N20)](docs/reaction-wheel-l298n-wiring.md)
 - [Security policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
