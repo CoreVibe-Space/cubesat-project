@@ -402,7 +402,8 @@ SL1_BRIDGE_SETTLE_S = 0.3
 SL1_HELP_TEXT = (
     "[CMD] SL1 commands: STATUS | FAULTS | GPS | GPSSTATS | TELEMETRY_REQ | "
     "ECHO <text> | MODE=<0-5|BOOT|SAFE|DETUMBLE|NOMINAL|DIAGNOSTIC|PAYLOAD> | "
-    "LOG [n] | DEPLOY | RESETGPS | REBOOT"
+    "LOG [n] | DEPLOY | RESETGPS | REBOOT | "
+    "RW_TEST <axis 1-3> <cmd -1..1> | RW_TEST STOP"
 )
 
 
@@ -691,6 +692,23 @@ class GroundStationLink(SatelliteLinkBase):
             if not (1 <= count <= 16):
                 raise ValueError("LOG count out of range (1..16)")
             return bytes([9, count])
+        if upper.startswith("RW_TEST"):
+            parts = text.split()
+            if len(parts) == 2 and parts[1].upper() == "STOP":
+                return bytes([26, 0, 0])
+            if len(parts) != 3:
+                raise ValueError("RW_TEST requires <axis 1-3> <cmd -1..1> or STOP")
+            try:
+                axis = int(parts[1])
+                rw_cmd = float(parts[2])
+            except ValueError as exc:
+                raise ValueError("RW_TEST requires <axis 1-3> <cmd -1..1> or STOP") from exc
+            if not (1 <= axis <= 3):
+                raise ValueError("RW_TEST axis out of range (1..3)")
+            if not (-1.0 <= rw_cmd <= 1.0):
+                raise ValueError("RW_TEST command out of range (-1..1)")
+            percent = max(-100, min(100, int(round(rw_cmd * 100))))
+            return bytes([26, axis, percent & 0xFF])
         raise ValueError(f"unsupported SL1 command: {text}")
 
     def _send_command_sl1(self, command) -> bool:
