@@ -700,14 +700,14 @@ class GroundStationLink(SatelliteLinkBase):
                 raise ValueError("RW_TEST requires <axis 1-3> <cmd -1..1> or STOP")
             try:
                 axis = int(parts[1])
-                value = float(parts[2])
+                rw_cmd = float(parts[2])
             except ValueError as exc:
                 raise ValueError("RW_TEST requires <axis 1-3> <cmd -1..1> or STOP") from exc
             if not (1 <= axis <= 3):
                 raise ValueError("RW_TEST axis out of range (1..3)")
-            if not (-1.0 <= value <= 1.0):
+            if not (-1.0 <= rw_cmd <= 1.0):
                 raise ValueError("RW_TEST command out of range (-1..1)")
-            percent = max(-100, min(100, int(round(value * 100))))
+            percent = max(-100, min(100, int(round(rw_cmd * 100))))
             return bytes([26, axis, percent & 0xFF])
         raise ValueError(f"unsupported SL1 command: {text}")
 
