@@ -219,7 +219,16 @@ class TestGroundStationLinkSL1:
         assert link._encode_sl1_command("DEPLOY") == bytes([13])
         assert link._encode_sl1_command("MODE=4") == bytes([3, 4])
         assert link._encode_sl1_command("MODE SAFE") == bytes([3, 1])
+        assert link._encode_sl1_command("RW_TEST 1 0.2") == bytes([26, 1, 20])
+        assert link._encode_sl1_command("RW_TEST 3 -0.25") == bytes([26, 3, 0xE7])
+        assert link._encode_sl1_command("RW_TEST STOP") == bytes([26, 0, 0])
         assert link._encode_sl1_command(b"\x06") == b"\x06"
+        with pytest.raises(ValueError):
+            link._encode_sl1_command("RW_TEST 4 0.2")
+        with pytest.raises(ValueError):
+            link._encode_sl1_command("RW_TEST 1 1.5")
+        with pytest.raises(ValueError):
+            link._encode_sl1_command("RW_TEST 1")
         assert link.send_command("NOT_A_COMMAND") is False
         assert link.send_command("") is False
 
